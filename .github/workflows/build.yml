@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# ein neuer Push bricht den noch laufenden Build desselben Zweigs ab
+concurrency:
+  group: bauen-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PYTHON_VERSION: "3.12"
 
@@ -83,7 +88,18 @@ jobs:
         shell: pwsh
         run: |
           $v = (Invoke-WebRequest https://exiftool.org/ver.txt -UseBasicParsing).Content.Trim()
-          Invoke-WebRequest "https://exiftool.org/exiftool-${v}_64.zip" -OutFile exiftool.zip
+          Write-Host "Aktuelle ExifTool-Version: $v"
+          # erst exiftool.org, dann der offizielle SourceForge-Spiegel
+          $quellen = @("https://exiftool.org/exiftool-${v}_64.zip",
+                       "https://sourceforge.net/projects/exiftool/files/exiftool-${v}_64.zip/download")
+          $geladen = $false
+          foreach ($u in $quellen) {
+            try {
+              Invoke-WebRequest $u -OutFile exiftool.zip -UserAgent "Wget" -MaximumRedirection 10
+              $geladen = $true; Write-Host "Geladen von $u"; break
+            } catch { Write-Host "Nicht erreichbar: $u" }
+          }
+          if (-not $geladen) { throw "ExifTool konnte nicht geladen werden" }
           Expand-Archive exiftool.zip -DestinationPath exiftool_tmp
           $d = Get-ChildItem exiftool_tmp -Directory | Select-Object -First 1
           New-Item -ItemType Directory -Force packaging\exiftool | Out-Null
