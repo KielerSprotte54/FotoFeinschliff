@@ -1,0 +1,24 @@
+<html><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:11pt;line-height:1.45}
+h1{color:#1a4f7a}h2{color:#1a4f7a;margin-top:18px}
+td,th{padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+th{background:#eef3f8;text-align:left}.tipp{background:#fff7d6;padding:6px}
+code{background:#f0f0f0}</style></head><body><h1>Originale schützen (nicht-destruktiv)</h1>
+<p>FotoFeinschliff verändert Ihre Originalfotos <b>niemals</b>:</p>
+<ul>
+<li>Originale werden ausschließlich <b>lesend</b> geöffnet.</li>
+<li>Mit der Option <b>»Originale zuerst in Originalkopien kopieren«</b> (Standard:
+an) wird jedes Original einmal in den Unterordner <code>Originalkopien</code> des
+Ausgabeordners kopiert. Alle Arbeitsschritte laufen dann auf dieser Kopie.</li>
+<li>Ergebnisse sind immer <b>neue Dateien</b> mit Namenszusatz (z. B.
+<code>_bearbeitet</code>). Existiert eine Datei schon, wird eine Nummer angehängt.
+Es wird nie etwas überschrieben.</li>
+<li>Der Ausgabeordner darf nicht der Ordner der Originale sein. Das Programm
+verweigert das.</li>
+<li>Im <b>Rezept</b> (<code>.fotofein.json</code>) steht eine Prüfsumme (SHA-256)
+der Ausgangsdatei. Damit lässt sich jederzeit nachweisen, aus welcher Datei ein
+Ergebnis entstand.</li>
+<li>Bearbeitungen in der Oberfläche existieren bis zum Export nur im
+Arbeitsspeicher.</li>
+</ul>
+<p class="tipp">Brauchen Sie keine Kopien (Speicherplatz), schalten Sie die Option im
+Exportdialog ab. Die Originale werden trotzdem nur gelesen.</p></body></html>

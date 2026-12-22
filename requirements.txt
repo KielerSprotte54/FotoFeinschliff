@@ -1,0 +1,7 @@
+numpy>=1.26
+opencv-python-headless>=4.9
+rawpy>=0.21
+Pillow>=10.0
+PySide6>=6.6
+lensfunpy>=1.15
+exifread>=3.0

@@ -1,0 +1,183 @@
+# Baut FotoFeinschliff automatisch:
+#  - bei jedem Push und Pull-Request: Tests + Windows-exe + macOS-App (als Download unter "Actions")
+#  - bei einem Versions-Tag (z. B. v1.2.0): zusätzlich ein GitHub-Release mit
+#    Windows-Installer, portabler Windows-ZIP und macOS-App
+name: Bauen
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  tests:
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Bibliotheken installieren
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libegl1 libgl1 libxkbcommon0
+          pip install -r requirements.txt pytest
+      - name: Tests ausführen
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+      - name: Selbsttest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m fotofeinschliff selbsttest
+
+  version:
+    name: Version bestimmen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          CODE=$(python3 -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('fotofeinschliff/__init__.py').read()).group(1))")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/v}"
+            # Tag v1.2.0 muss zu __version__ = "1.2" oder "1.2.0" passen
+            if [[ "$TAG" != "$CODE" && "$TAG" != "$CODE.0" ]]; then
+              echo "::error::Tag v$TAG passt nicht zu __version__ = $CODE in fotofeinschliff/__init__.py"
+              exit 1
+            fi
+            echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$CODE-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: Windows (exe + Installer)
+    needs: [tests, version]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Bibliotheken installieren
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: ExifTool herunterladen (optional)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $v = (Invoke-WebRequest https://exiftool.org/ver.txt -UseBasicParsing).Content.Trim()
+          Invoke-WebRequest "https://exiftool.org/exiftool-${v}_64.zip" -OutFile exiftool.zip
+          Expand-Archive exiftool.zip -DestinationPath exiftool_tmp
+          $d = Get-ChildItem exiftool_tmp -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force packaging\exiftool | Out-Null
+          Copy-Item (Join-Path $d.FullName "exiftool(-k).exe") packaging\exiftool\exiftool.exe
+          Copy-Item (Join-Path $d.FullName "exiftool_files") packaging\exiftool\ -Recurse
+          Write-Host "ExifTool $v eingebunden"
+
+      - name: Programm bauen (PyInstaller)
+        run: pyinstaller --noconfirm packaging/fotofeinschliff.spec
+
+      - name: Selbsttest der fertigen exe
+        run: '& .\dist\FotoFeinschliff\fotofeinschliff-cli.exe selbsttest'
+
+      - name: Stapel-Test der fertigen exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force testfotos | Out-Null
+          python -c "import numpy as np; from PIL import Image; Image.fromarray((np.random.default_rng(1).random((400,600,3))*255).astype('uint8')).save('testfotos/test.jpg')"
+          & .\dist\FotoFeinschliff\fotofeinschliff-cli.exe stapel testfotos testausgabe --modus varianten
+          if ($LASTEXITCODE -ne 0) { throw "Stapel-Test fehlgeschlagen" }
+          if (-not (Test-Path testausgabe\Protokoll.txt)) { throw "Kein Ergebnis" }
+
+      - name: Portable ZIP erstellen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist\installer | Out-Null
+          Compress-Archive -Path dist\FotoFeinschliff -DestinationPath "dist\installer\FotoFeinschliff-$env:VERSION-Windows-portabel.zip"
+
+      - name: Installer bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$env:VERSION" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FotoFeinschliff-Windows
+          path: dist/installer/*
+          retention-days: 30
+
+  macos:
+    name: macOS (App)
+    needs: [tests, version]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Bibliotheken installieren
+        run: pip install -r requirements.txt pyinstaller
+      - name: Programm bauen (PyInstaller)
+        run: pyinstaller --noconfirm packaging/fotofeinschliff.spec
+      - name: Selbsttest
+        run: dist/FotoFeinschliff/fotofeinschliff-cli selbsttest
+      - name: App verpacken
+        run: |
+          mkdir -p dist/installer
+          ditto -c -k --keepParent dist/FotoFeinschliff.app "dist/installer/FotoFeinschliff-$VERSION-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FotoFeinschliff-macOS
+          path: dist/installer/*
+          retention-days: 30
+
+  release:
+    name: Release veröffentlichen
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pakete
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: FotoFeinschliff ${{ needs.version.outputs.version }}
+          files: pakete/*
+          generate_release_notes: true
+          body: |
+            **Windows:** `FotoFeinschliff-…-Setup.exe` herunterladen und ausführen (keine Administratorrechte nötig).
+            Alternativ die portable ZIP entpacken und `FotoFeinschliff.exe` starten.
+            Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“:
+            „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht kostenpflichtig signiert).
+
+            **macOS:** ZIP entpacken, `FotoFeinschliff.app` in „Programme“ ziehen, beim ersten Start
+            Rechtsklick → „Öffnen“.

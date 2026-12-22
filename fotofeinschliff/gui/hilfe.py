@@ -1,0 +1,193 @@
+"""Eingebaute Hilfe: Hilfefenster mit Themen und Suche, Kurzanleitung, Tooltips."""
+from __future__ import annotations
+
+import os
+import re
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QVBoxLayout, QListWidget,
+                               QListWidgetItem, QTextBrowser, QLineEdit, QLabel,
+                               QMessageBox, QPushButton)
+
+from ..core.werkzeuge import ressource
+
+HILFE_ORDNER = ressource("hilfe")
+
+THEMEN = [
+    ("start", "Willkommen"),
+    ("erste_schritte", "Erste Schritte"),
+    ("oberflaeche", "Die Oberfläche"),
+    ("varianten", "Varianten & Stile auswählen"),
+    ("regler", "Die Regler im Einzelnen"),
+    ("raw", "RAW-Dateien entwickeln"),
+    ("stapel", "Stapelverarbeitung"),
+    ("lernen", "KI & Selbstlernen"),
+    ("sicherheit", "Originale schützen (nicht-destruktiv)"),
+    ("export", "Export, Formate & Rezepte"),
+    ("kommandozeile", "Kommandozeile"),
+    ("tastenkuerzel", "Tastenkürzel"),
+    ("probleme", "Fragen & Probleme"),
+]
+
+# Kurztexte für Tooltips und "Was ist das?" (Umschalt+F1)
+ERKLAERUNGEN = {
+    "temperatur": "Macht das Bild wärmer (gelblich, +) oder kühler (bläulich, −). "
+                  "Gleicht Farbstiche durch Kunstlicht oder Schatten aus.",
+    "toenung": "Korrigiert Grün- (−) bzw. Magentastiche (+), z. B. durch "
+               "Leuchtstoffröhren oder Blätterdach.",
+    "belichtung": "Gesamthelligkeit in Blendenstufen (EV). +1 verdoppelt das Licht. "
+                  "Arbeitet im linearen Lichtraum mit weicher Lichterschulter.",
+    "kontrast": "Abstand zwischen hellen und dunklen Bereichen (S-Kurve).",
+    "lichter": "Helle Bereiche abdunkeln (−) oder aufhellen (+). Holt Zeichnung in "
+               "Himmel und Wolken zurück.",
+    "tiefen": "Dunkle Bereiche aufhellen (+) oder abdunkeln (−), ohne die Lichter "
+              "zu verändern. Ideal bei Gegenlicht.",
+    "weiss": "Setzt den Weißpunkt: + macht die hellsten Stellen strahlender.",
+    "schwarz": "Setzt den Schwarzpunkt: − macht tiefes Schwarz satter, + hebt es an "
+               "(matter Look).",
+    "dynamik": "Intelligente Sättigung: verstärkt vor allem blasse Farben und schont "
+               "Hauttöne.",
+    "saettigung": "Verstärkt oder verringert alle Farben gleichmäßig.",
+    "klarheit": "Mitteltonkontrast: + gibt Struktur und Tiefe, − macht weich (z. B. "
+                "für Porträts).",
+    "dunst": "Entfernt Dunst und Schleier (+) oder fügt ihn als Stimmung hinzu (−). "
+             "Basiert auf dem Dark-Channel-Verfahren.",
+    "rauschen": "Mindert Bildrauschen. Farbrauschen wird stärker, Helligkeitsrauschen "
+                "behutsam geglättet.",
+    "schaerfe": "Schärft feine Details. Eine Maske schützt glatte Flächen vor "
+                "verstärktem Rauschen.",
+    "vignette": "Dunkelt (−) oder hellt (+) die Bildränder ab und lenkt den Blick.",
+    "schwarzweiss": "Wandelt in ein Schwarzweißbild mit klassischer Kanalmischung um.",
+    "raw_belichtung": "Belichtungskorrektur direkt in den Sensordaten – verlustärmer "
+                      "als der normale Belichtungsregler.",
+    "raw": "Diese Optionen wirken vor dem eigentlichen Bearbeiten, direkt bei der "
+           "Entwicklung der Sensordaten (16 Bit). Änderungen entwickeln die RAW-Datei "
+           "neu und dauern daher einige Sekunden.",
+    "raw_wb": "kamera = Weißabgleich wie bei der Aufnahme; auto = von LibRaw "
+              "berechnet; tageslicht = feste Tageslicht-Werte des Sensors.",
+    "raw_lichter": "Wie ausgefressene Lichter behandelt werden: mischen (natürlich), "
+                   "rekonstruieren (holt mehr Zeichnung zurück, kann Farben "
+                   "verfälschen), abschneiden (hart).",
+    "raw_demosaik": "Verfahren zur Farbberechnung aus dem Sensormuster. AHD ist ein "
+                    "guter Standard, DCB oft etwas feiner, LINEAR am schnellsten.",
+    "raw_rauschen": "FBDD-Rauschminderung vor dem Demosaicing – hilft bei hohen ISO-"
+                    "Werten gegen Farbflecken.",
+    "objektiv": "Beseitigt Objektivfehler direkt nach der RAW-Entwicklung. "
+                "automatisch: Kamera und Objektiv werden aus den EXIF-Daten gelesen und "
+                "in der freien Lensfun-Datenbank (über 1200 Objektive) gesucht; das "
+                "Profil korrigiert Verzeichnung passend zu Brennweite und Blende. "
+                "manuell: Regler »Verzeichnung«. aus: keine Korrektur.",
+    "verzeichnung": "Manuelle Verzeichnungskorrektur. + behebt Tonnenverzeichnung "
+                    "(Linien wölben sich nach außen, typisch bei Weitwinkel), − behebt "
+                    "Kissenverzeichnung (Linien wölben sich nach innen, typisch bei Tele). "
+                    "Wird im Modus »automatisch« nur genutzt, wenn kein Profil gefunden wird.",
+    "objektiv_waehlen": "Objektiv von Hand aus der Lensfun-Datenbank wählen, wenn die "
+                        "EXIF-Daten fehlen oder falsch sind (z. B. adaptierte oder "
+                        "manuelle Objektive). Die Wahl gilt für dieses Foto.",
+    "objektiv_extras": "Nur mit gefundenem Profil: gleicht die Randabdunklung bzw. die "
+                       "farbigen Säume (Querfehler, TCA) genau für dieses Objektiv aus.",
+    "liste": "Alle Fotos des geöffneten Ordners. Mit Strg/Umschalt mehrere auswählen. "
+             "✔ markiert übernommene Fotos.",
+    "varianten": "Mehrere fertige Ergebnis-Vorschläge. Klicken übernimmt die Variante "
+                 "in die Regler, die Sie dann noch verfeinern können. Tasten 1–6 "
+                 "wählen direkt.",
+    "vorher": "Zeigt das unbearbeitete Foto (Taste B).",
+    "uebernehmen": "Bestätigt das aktuelle Ergebnis, lässt die KI daraus lernen und "
+                   "springt zum nächsten Foto (Enter).",
+    "automatik": "Setzt das Foto auf die automatische, natürliche Grundkorrektur.",
+}
+
+
+def _text_ohne_html(html: str) -> str:
+    return re.sub(r"<[^>]+>", " ", html).lower()
+
+
+class HilfeDialog(QDialog):
+    def __init__(self, eltern=None):
+        super().__init__(eltern)
+        self.setWindowTitle("FotoFeinschliff – Hilfe")
+        self.resize(1000, 700)
+        self.setWindowFlag(Qt.WindowMinMaxButtonsHint, True)
+        lay = QHBoxLayout(self)
+        links = QVBoxLayout()
+        self.suche = QLineEdit()
+        self.suche.setPlaceholderText("Hilfe durchsuchen …")
+        self.suche.textChanged.connect(self._filtern)
+        self.themen = QListWidget()
+        self.inhalte = {}
+        for key, titel in THEMEN:
+            pfad = os.path.join(HILFE_ORDNER, key + ".html")
+            try:
+                with open(pfad, encoding="utf-8") as f:
+                    self.inhalte[key] = f.read()
+            except OSError:
+                self.inhalte[key] = f"<h1>{titel}</h1><p>Hilfedatei fehlt: {pfad}</p>"
+            it = QListWidgetItem(titel)
+            it.setData(Qt.UserRole, key)
+            self.themen.addItem(it)
+        self.themen.currentItemChanged.connect(self._thema)
+        links.addWidget(self.suche)
+        links.addWidget(self.themen)
+        self.treffer = QLabel("")
+        links.addWidget(self.treffer)
+        lay.addLayout(links, 1)
+        self.browser = QTextBrowser()
+        self.browser.setOpenLinks(False)
+        self.browser.anchorClicked.connect(self._link)
+        self.browser.setSearchPaths([HILFE_ORDNER])
+        lay.addWidget(self.browser, 3)
+
+    def zeige(self, key="start"):
+        for i in range(self.themen.count()):
+            if self.themen.item(i).data(Qt.UserRole) == key:
+                self.themen.setCurrentRow(i)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _thema(self, it, _=None):
+        if it:
+            self.browser.setHtml(self.inhalte[it.data(Qt.UserRole)])
+            if self.suche.text().strip():
+                self.browser.find(self.suche.text().strip())
+
+    def _link(self, url: QUrl):
+        s = url.toString()
+        if s.startswith("http"):
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(url)
+            return
+        key = s.split("#")[0].replace(".html", "")
+        self.zeige(key)
+
+    def _filtern(self, text):
+        t = text.strip().lower()
+        n = 0
+        for i in range(self.themen.count()):
+            it = self.themen.item(i)
+            sichtbar = not t or t in _text_ohne_html(self.inhalte[it.data(Qt.UserRole)])
+            it.setHidden(not sichtbar)
+            n += sichtbar
+        self.treffer.setText(f"{n} Themen gefunden" if t else "")
+
+
+KURZANLEITUNG = """
+<h3>Willkommen bei FotoFeinschliff!</h3>
+<ol>
+<li><b>Ordner öffnen</b> (Strg+O) – Ihre Originale werden nie verändert.</li>
+<li>Für jedes Foto erscheinen unten <b>Varianten</b> (Natürlich, Lebendig,
+Dramatisch, Weich &amp; warm, Schwarzweiß). Klicken Sie die schönste an.</li>
+<li>Bei Bedarf mit den <b>Reglern</b> rechts verfeinern.</li>
+<li><b>Enter</b> = Übernehmen &amp; lernen. Das Programm merkt sich Ihre Vorlieben
+und schlägt ab 5 Fotos eine persönliche Variante <i>»Für Sie«</i> vor.</li>
+<li>Mit <b>Stapel → Stapelverarbeitung</b> (Strg+B) bearbeiten Sie den Rest der Serie
+automatisch in Ihrem Stil.</li>
+</ol>
+<p>Ergebnisse landen im Ausgabeordner (Standard: Unterordner
+<i>FotoFeinschliff_Ausgabe</i>). <b>F1</b> öffnet jederzeit die Hilfe,
+<b>Umschalt+F1</b> erklärt jedes Bedienelement per Klick.</p>
+"""
+
+
+def zeige_kurzanleitung(eltern):
+    QMessageBox.information(eltern, "Kurzanleitung", KURZANLEITUNG)

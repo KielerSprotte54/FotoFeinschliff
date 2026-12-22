@@ -1,0 +1,42 @@
+<html><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:11pt;line-height:1.45}
+h1{color:#1a4f7a}h2{color:#1a4f7a;margin-top:18px}
+td,th{padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+th{background:#eef3f8;text-align:left}.tipp{background:#fff7d6;padding:6px}
+code{background:#f0f0f0}</style></head><body><h1>Fragen &amp; Probleme</h1>
+<h2>Windows meldet »Der Computer wurde durch Windows geschützt«.</h2>
+<p>FotoFeinschliff ist nicht kostenpflichtig signiert. Klicken Sie auf <i>Weitere
+Informationen</i> und dann <i>Trotzdem ausführen</i>. Die Meldung erscheint nur beim
+ersten Start.</p>
+<h2>Funktioniert alles? – Der Selbsttest</h2>
+<p>Im Programmordner <code>fotofeinschliff-cli selbsttest</code> ausführen (bzw. das
+Startmenü-Element »FotoFeinschliff – Kommandozeile«). Er prüft Hilfe,
+Gesichtserkennung, Objektivdatenbank, RAW-Unterstützung, Oberfläche und ExifTool.</p>
+<h2>Die Vorschau sieht anders aus als der Export.</h2>
+<p>Die Vorschau ist verkleinert (bis 1400 px). Schärfe- und Rauscheffekte wirken in
+voller Auflösung etwas feiner. Prüfen Sie wichtige Fotos nach dem Export in 100 %.</p>
+<h2>RAW-Fotos laden langsam.</h2>
+<p>RAW-Entwicklung ist rechenintensiv. Die Vorschau nutzt halbe Auflösung. Für den
+Export wird voll entwickelt. Senken Sie bei wenig Arbeitsspeicher »Gleichzeitig
+bearbeiten« auf 1.</p>
+<h2>Meine Kamera wird nicht unterstützt.</h2>
+<p>FotoFeinschliff nutzt LibRaw. Ganz neue Kameras brauchen eventuell eine neuere
+Programmversion (neues Release mit aktueller LibRaw). Alternativ wandeln Sie die Dateien
+mit dem kostenlosen Adobe DNG Converter in DNG um.</p>
+<h2>Die Objektivkorrektur findet kein Profil.</h2>
+<p>Im RAW-Bereich steht dann »Kein Lensfun-Profil«. Wählen Sie das Objektiv über
+<i>Objektiv wählen …</i> aus der Datenbank, nutzen Sie den Modus <i>manuell</i> oder
+installieren Sie eine neuere Programmversion (bei der Python-Version: <code>pip install --upgrade lensfunpy</code>). Mit
+installiertem ExifTool werden Objektivnamen aus mehr Kameras erkannt, z. B. bei CR3.</p>
+<h2>Die EXIF-Daten fehlen in TIFF/PNG oder bei RAW.</h2>
+<p>Die Windows-Version bringt ExifTool bereits mit. Bei der Python-Version oder unter
+macOS installieren Sie das kostenlose ExifTool (exiftool.org) und sorgen dafür, dass
+<code>exiftool</code> im Suchpfad liegt.</p>
+<h2>Die Variante »Für Sie« erscheint nicht.</h2>
+<p>Sie erscheint ab 5 übernommenen Fotos (Enter). Prüfen Sie außerdem, ob
+<i>KI &amp; Lernen → Lernen aktiv</i> eingeschaltet ist.</p>
+<h2>Das Programm hat etwas »Falsches« gelernt.</h2>
+<p>Neue Entscheidungen überlagern alte schnell. Für einen Neustart gibt es
+<i>Lernprofil zurücksetzen</i>. Sichern Sie das Profil vorher per Export.</p>
+<h2>Wo sind meine Ergebnisse?</h2>
+<p>Im Ausgabeordner (Statusleiste). <i>Datei → Ausgabeordner im Dateimanager
+öffnen</i> bringt Sie direkt dorthin.</p></body></html>

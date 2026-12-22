@@ -1,0 +1,73 @@
+<html><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:11pt;line-height:1.45}
+h1{color:#1a4f7a}h2{color:#1a4f7a;margin-top:18px}
+td,th{padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+th{background:#eef3f8;text-align:left}.tipp{background:#fff7d6;padding:6px}
+code{background:#f0f0f0}</style></head><body><h1>RAW-Dateien entwickeln</h1>
+<p>Unterstützt werden alle gängigen RAW-Formate (u. a. CR2, CR3, NEF, ARW, ORF, RW2,
+RAF, DNG, PEF, SRW) über die freie Bibliothek LibRaw. RAW-Dateien enthalten deutlich
+mehr Bildinformation als JPG. FotoFeinschliff nutzt das in zwei Stufen:</p>
+<ol>
+<li><b>Entwicklung</b> (Gruppe »RAW-Entwicklung«): wirkt direkt auf die Sensordaten
+und erzeugt ein 16-Bit-Bild.</li>
+<li><b>Bearbeitung</b> mit den normalen Reglern, ebenfalls in hoher Genauigkeit
+(32-Bit-Gleitkomma).</li>
+</ol>
+<table>
+<tr><th>Option</th><th>Bedeutung</th></tr>
+<tr><td>Weißabgleich</td><td><b>kamera</b>: wie bei der Aufnahme eingestellt
+(Standard). <b>auto</b>: von LibRaw berechnet. <b>tageslicht</b>: feste
+Sensor-Tageslichtwerte, gut als neutrale Basis.</td></tr>
+<tr><td>Lichter</td><td><b>mischen</b>: natürliche Behandlung ausgefressener
+Stellen. <b>rekonstruieren</b>: holt mehr Zeichnung zurück, kann aber Farben
+verfälschen. <b>abschneiden</b>: hart, wie bei JPG.</td></tr>
+<tr><td>Demosaicing</td><td>Verfahren zur Farbberechnung aus dem Bayer-Muster. AHD
+(Standard) ist ausgewogen, DCB zeichnet oft feiner, VNG/PPG sind Alternativen,
+LINEAR ist am schnellsten. Fuji X-Trans wird automatisch passend behandelt.</td></tr>
+<tr><td>Rauschen (Sensor)</td><td>FBDD-Rauschminderung vor dem Demosaicing. Hilft bei
+hohen ISO-Werten gegen Farbflecken.</td></tr>
+<tr><td>Belichtung im RAW</td><td>Belichtungskorrektur im linearen Sensorraum
+(−2…+3 EV), lichterschonend. Verlustärmer als der normale Regler.</td></tr>
+<tr><td>Farbsäume mindern</td><td>Einfache Korrektur chromatischer Aberration
+(rot/blaue Ränder an Kanten).</td></tr>
+<tr><td>Autohelligkeit</td><td>LibRaw passt die Grundhelligkeit an. Ausschalten,
+wenn Sie die Belichtung vollständig selbst steuern möchten.</td></tr>
+</table>
+<h2>Objektivkorrektur</h2>
+<p>Jedes Objektiv bildet mit kleinen Fehlern ab. Gerade Linien wölben sich nach
+außen (<b>Tonnenverzeichnung</b>, typisch bei Weitwinkel) oder nach innen
+(<b>Kissenverzeichnung</b>, typisch bei Tele). Die Bildecken werden dunkler
+(<b>Vignettierung</b>), und an Kanten entstehen farbige Säume (<b>TCA</b>).
+FotoFeinschliff korrigiert das direkt nach der RAW-Entwicklung, also noch vor allen
+anderen Reglern.</p>
+<table>
+<tr><th>Modus</th><th>Wirkung</th></tr>
+<tr><td><b>automatisch</b> (Standard)</td><td>Kamera, Objektiv, Brennweite und Blende
+werden aus den EXIF-Daten gelesen und in der freien <b>Lensfun-Datenbank</b> gesucht
+(über 1200 Objektive). Das Profil korrigiert die Verzeichnung exakt für diese
+Brennweite. Auf Wunsch gleicht es auch Vignettierung und Farbsäume aus. Die
+Bildränder werden dabei automatisch so beschnitten, dass keine leeren Ecken
+entstehen. Wird kein Profil gefunden, gilt der Regler »Verzeichnung (manuell)«.</td></tr>
+<tr><td><b>manuell</b></td><td>Nur der Regler »Verzeichnung«: <b>+</b> behebt
+Tonnen-, <b>−</b> Kissenverzeichnung. Am besten an einer geraden Linie nahe dem
+Bildrand (Horizont, Hauswand) einstellen.</td></tr>
+<tr><td><b>aus</b></td><td>keine Objektivkorrektur</td></tr>
+</table>
+<p>Unter dem Modus zeigt das Programm das gefundene Profil, z. B.
+<i>ILCE-7M3 · Sony FE 24-105mm f/4 G OSS · 35 mm · f/8.0</i>. Steht dort »Kein
+Lensfun-Profil«, gibt es drei Wege:</p>
+<ul>
+<li><b>Objektiv wählen …</b>: das Objektiv aus der Datenbank suchen und festlegen.
+Bei manuellen oder adaptierten Objektiven ohne EXIF tragen Sie dort auch die
+Brennweite ein. <b>Aus EXIF</b> macht die Wahl rückgängig.</li>
+<li>den Modus <b>manuell</b> verwenden</li>
+<li>bei sehr neuen Objektiven eine neuere Programmversion installieren (Python-Version:
+<code>pip install --upgrade lensfunpy</code>)</li>
+</ul>
+<p>Die Objektivkorrektur gilt für RAW-Dateien. Kamera-JPGs sind meist schon in der
+Kamera korrigiert. Die Option »Farbsäume pauschal mindern« wirkt unabhängig vom
+Profil und ist für Objektive ohne Profil gedacht.</p>
+<p>Jede Änderung einer RAW-Option entwickelt die Vorschau neu. Das dauert je nach
+Kamera einige Sekunden. Die Miniaturen in der Liste stammen aus dem in die RAW-Datei
+eingebetteten Vorschaubild und erscheinen deshalb sofort.</p>
+<p class="tipp">Für die beste Qualität exportieren Sie RAW-Ergebnisse als
+<b>TIFF 16 Bit</b>, wenn Sie sie später noch weiterbearbeiten wollen.</p></body></html>

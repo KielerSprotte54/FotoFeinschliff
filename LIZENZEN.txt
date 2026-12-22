@@ -1,0 +1,15 @@
+FotoFeinschliff verwendet ausschließlich freie Bausteine:
+
+- Qt for Python / PySide6 ........ LGPL v3          https://www.qt.io/qt-for-python
+- LibRaw (über rawpy) ............ LGPL 2.1 / CDDL; rawpy: MIT
+- OpenCV ......................... Apache 2.0
+- Lensfun (Objektivdatenbank, über lensfunpy) LGPL 3 / Datenbank CC-BY-SA 3.0; lensfunpy: MIT
+- ExifRead ....................... BSD-3
+- NumPy .......................... BSD-3
+- Pillow ......................... HPND (MIT-ähnlich)
+- YuNet-Gesichtserkennungsmodell
+  (fotofeinschliff/modelle/face_detection_yunet_2023mar.onnx)
+  aus dem OpenCV Model Zoo ........ MIT        https://github.com/opencv/opencv_zoo
+- optional: ExifTool (Phil Harvey) Perl Artistic License / GPL
+
+Der Programmcode von FotoFeinschliff selbst darf frei verwendet und verändert werden.

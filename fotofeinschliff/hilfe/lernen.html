@@ -1,0 +1,49 @@
+<html><head><meta charset='utf-8'><style>body{font-family:sans-serif;font-size:11pt;line-height:1.45}
+h1{color:#1a4f7a}h2{color:#1a4f7a;margin-top:18px}
+td,th{padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+th{background:#eef3f8;text-align:left}.tipp{background:#fff7d6;padding:6px}
+code{background:#f0f0f0}</style></head><body><h1>KI &amp; Selbstlernen</h1>
+<h2>Welche KI steckt im Programm?</h2>
+<ul>
+<li><b>Gesichtserkennung mit neuronalem Netz</b> (YuNet aus dem OpenCV Model Zoo,
+frei unter MIT-Lizenz): erkennt Porträts. Die Grundkorrektur behandelt Porträts
+dann schonender, zum Beispiel mit weniger Klarheit und Sättigung.</li>
+<li><b>Bildanalyse und Szenenerkennung</b>: 18 Merkmale je Foto (Helligkeitsverteilung,
+Farbstich, Sättigung, Rauschen, Schärfe, Himmel- und Grünanteil, warme Töne,
+Gesichtsfläche).</li>
+<li><b>Selbstlernendes Präferenzmodell</b>: lernt aus Ihren Entscheidungen.</li>
+</ul>
+<h2>Wie lernt das Programm?</h2>
+<p>Jedes Mal, wenn Sie <b>Übernehmen &amp; lernen</b> (Enter) drücken, speichert das
+Programm die Bildmerkmale, den gewählten Stil und Ihre Reglerkorrekturen gegenüber
+dem Vorschlag. Daraus entstehen zwei Modelle:</p>
+<ol>
+<li><b>Stilvorlieben je Szene</b>: ein geglättetes Häufigkeitsmodell. Es merkt sich
+zum Beispiel, dass Sie Landschaften gern »Lebendig« und Abendbilder gern »Weich &amp;
+warm« mögen.</li>
+<li><b>Korrekturmodell</b>: eine gewichtete Ridge-Regression, ab 40 Beispielen
+zusätzlich ein k-Nächste-Nachbarn-Modell. Es sagt voraus, wie Sie die
+Regler bei einem neuen Foto mit ähnlichen Merkmalen verändern würden. Wenn Sie etwa
+dunkle Fotos immer etwas heller ziehen als die Automatik, macht das Programm das bald
+von selbst.</li>
+</ol>
+<p>Neuere Entscheidungen zählen stärker als ältere (Halbwertszeit 150 Fotos). So
+passt sich das Modell an, wenn sich Ihr Geschmack ändert. Bei wenigen Beispielen
+wirken die gelernten Korrekturen nur abgeschwächt (Vertrauensfaktor).</p>
+<h2>Wann lohnt es sich?</h2>
+<p>Ab <b>5</b> Entscheidungen erscheint die Variante »Für Sie«. Spürbar gut wird das
+Modell meist nach 20–50 Fotos mit unterschiedlichen Motiven.</p>
+<h2>Verwalten (Menü »KI &amp; Lernen«)</h2>
+<ul>
+<li><b>Lernen aktiv</b>: zum Ausprobieren abschalten, ohne das Profil zu
+verändern.</li>
+<li><b>Lernstatistik</b>: zeigt Anzahl, Stile, Szenen und den erwarteten
+Lieblingsstil je Szene.</li>
+<li><b>Exportieren/Importieren</b>: Profil sichern oder auf einen anderen Rechner
+übertragen.</li>
+<li><b>Zurücksetzen</b>: löscht alles Gelernte.</li>
+</ul>
+<p>Alle Lerndaten bleiben lokal auf Ihrem Rechner: unter Windows in
+<code>%APPDATA%\FotoFeinschliff\lernprofil.json</code>, unter macOS/Linux in
+<code>~/.fotofeinschliff/lernprofil.json</code>. Es werden keine Daten ins Internet
+übertragen.</p></body></html>

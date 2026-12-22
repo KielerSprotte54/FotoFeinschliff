@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+.pytest_cache/
+packaging/exiftool/
+exiftool.zip
+exiftool_tmp/
+testfotos/
+testausgabe/
+*.spec.bak
