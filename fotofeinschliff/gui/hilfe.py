@@ -95,6 +95,20 @@ ERKLAERUNGEN = {
                  "in die Regler, die Sie dann noch verfeinern können. Tasten 1–6 "
                  "wählen direkt.",
     "vorher": "Zeigt das unbearbeitete Foto (Taste B).",
+    "ansicht_bearbeitung": "Zeigt nur das bearbeitete Foto (Taste E). Maustaste im Bild "
+                           "gedrückt halten zeigt kurz das Original.",
+    "ansicht_nebeneinander": "Original und Bearbeitung nebeneinander, beide mit "
+                             "Überschrift (Taste Y). Bei breiten Fotos in einem schmalen "
+                             "Fenster stehen sie übereinander.",
+    "ansicht_umschalten": "Ein großes Bild, das zwischen Original und Bearbeitung "
+                          "wechselt: ins Bild klicken oder Taste B bzw. \\. Ein Schild "
+                          "oben zeigt, was gerade zu sehen ist.",
+    "ansicht_vorhang": "Ein Bild, links das Original, rechts die Bearbeitung (Umschalt+Y). "
+                       "Die Trennlinie lässt sich mit der Maus verschieben; Alt+←/→ "
+                       "verschiebt sie schrittweise.",
+    "vorschau": "Die Vorschau des aktuellen Fotos. Welche Ansicht sie zeigt, wählen Sie "
+                "über die Knöpfe darüber oder das Menü Ansicht. Jedes Bild trägt ein "
+                "Schild »Original« (grau) bzw. »Bearbeitung« (blau).",
     "uebernehmen": "Bestätigt das aktuelle Ergebnis, lässt die KI daraus lernen und "
                    "springt zum nächsten Foto (Enter).",
     "automatik": "Setzt das Foto auf die automatische, natürliche Grundkorrektur.",

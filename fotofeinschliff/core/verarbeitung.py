@@ -21,7 +21,7 @@ from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.2"
+VERSION = "1.3"
 REZEPT_ENDUNG = ".fotofein.json"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
 AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}

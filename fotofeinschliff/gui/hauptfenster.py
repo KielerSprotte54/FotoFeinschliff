@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QListWidget, QListWidgetItem,
     QSplitter, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QSlider,
     QScrollArea, QGroupBox, QComboBox, QCheckBox, QFileDialog, QMessageBox,
-    QProgressDialog, QWhatsThis, QAbstractItemView, QToolButton, QSizePolicy,
+    QProgressDialog, QWhatsThis, QAbstractItemView, QToolButton,
     QTabWidget, QStackedWidget, QInputDialog, QMenu,
 )
 
@@ -25,6 +25,7 @@ from ..core.lernen import Lernmodell
 from ..core.loader import (lade_bild, lade_vorschaubild, ist_raw, RawOptionen)
 from .hilfe import HilfeDialog, ERKLAERUNGEN, zeige_kurzanleitung
 from .stapeldialog import StapelDialog, ExportDialog
+from .vergleich import VergleichsAnsicht, MODI as ANSICHTEN
 from .projektdialoge import (NeuesProjektDialog, ProjektOeffnenDialog, fotos_waehlen,
                              ordner_waehlen, pfade_aus_drop)
 
@@ -382,8 +383,7 @@ class ProjektAnsicht(QWidget):
         if self.aktuell and self.aktuell.pfad in pfade:
             self.aktuell = None
             self.varianten.clear()
-            self.vorschau.setPixmap(QPixmap())
-            self.vorschau.setText("")
+            self.vorschau.zeige_text("")
         self._zaehler()
         if self.liste.count():
             self.liste.setCurrentRow(min(zeile, self.liste.count() - 1))
@@ -424,6 +424,7 @@ class ProjektAnsicht(QWidget):
             if alt is not None and alt is not self.aktuell:
                 alt.vorschau = None
                 alt._gerendert = None
+                alt._pm_original = None
 
     # ------------------------------------------------------------ Ausgabe
     def ausgabe_waehlen(self):
@@ -491,26 +492,40 @@ class ProjektAnsicht(QWidget):
         mitte = QWidget()
         ml = QVBoxLayout(mitte)
         leiste = QHBoxLayout()
-        self.btn_vorher = QPushButton("Vorher/Nachher (B)")
-        self.btn_vorher.setCheckable(True)
-        self.btn_vorher.toggled.connect(lambda _: self._zeige_vorschau())
-        self.btn_vorher.setToolTip(ERKLAERUNGEN["vorher"])
-        self.btn_vergleich = QPushButton("Nebeneinander (V)")
-        self.btn_vergleich.setCheckable(True)
-        self.btn_vergleich.toggled.connect(lambda _: self._zeige_vorschau())
+        leiste.addWidget(QLabel("Ansicht:"))
+        from PySide6.QtWidgets import QButtonGroup
+        self.ansicht_knoepfe = QButtonGroup(self)
+        self.ansicht_knoepfe.setExclusive(True)
+        for modus, (text, kurz) in {
+                "bearbeitung": ("Bearbeitung", "E"),
+                "nebeneinander": ("Nebeneinander", "Y"),
+                "umschalten": ("Umschalten", "B"),
+                "vorhang": ("Vorhang", "Umschalt+Y")}.items():
+            b = QToolButton()
+            b.setText(f"{text} ({kurz})")
+            b.setCheckable(True)
+            b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+            b.setToolTip(ERKLAERUNGEN["ansicht_" + modus])
+            b.setWhatsThis(ERKLAERUNGEN["ansicht_" + modus])
+            b.setProperty("modus", modus)
+            b.setStyleSheet("QToolButton{padding:3px 9px;}"
+                            "QToolButton:checked{background:#1e6ec8;color:white;"
+                            "border:1px solid #1a5ca8;border-radius:4px;font-weight:bold;}")
+            self.ansicht_knoepfe.addButton(b)
+            leiste.addWidget(b)
+        self.ansicht_knoepfe.buttonClicked.connect(
+            lambda b: self.haupt.setze_ansicht(b.property("modus")))
         self.info = QLabel("")
-        leiste.addWidget(self.btn_vorher)
-        leiste.addWidget(self.btn_vergleich)
         leiste.addStretch()
         leiste.addWidget(self.info)
         ml.addLayout(leiste)
-        self.vorschau = QLabel("Fügen Sie Fotos hinzu: Knopf »+ Fotos« oder »+ Ordner«\n"
-                               "oder Dateien und Ordner hierher ziehen.")
-        self.vorschau.setAlignment(Qt.AlignCenter)
-        self.vorschau.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        self.vorschau.setMinimumSize(400, 300)
-        self.vorschau.setStyleSheet("background:#202020;color:#bbb;")
+        self.vorschau = VergleichsAnsicht()
+        self.vorschau.zeige_text("Fügen Sie Fotos hinzu: Knopf »+ Fotos« oder »+ Ordner«\n"
+                                 "oder Dateien und Ordner hierher ziehen.")
+        self.vorschau.modus_geaendert.connect(self.haupt.setze_ansicht)
+        self.vorschau.setWhatsThis(ERKLAERUNGEN["vorschau"])
         ml.addWidget(self.vorschau, 1)
+        self.ansicht_anzeigen(self.haupt.ansicht_modus)
         lbl = QLabel("<b>Varianten</b> – klicken zum Auswählen, Enter zum "
                      "Übernehmen. Die Prozentzahl zeigt, wie wahrscheinlich Sie "
                      "diesen Stil laut Lernprofil wählen.")
@@ -714,7 +729,7 @@ class ProjektAnsicht(QWidget):
         z.raw_opt.brennweite = float(brennweite)
         z.raw_opt.objektivkorrektur = "automatisch"
         self._raw_in_gui(z.raw_opt)
-        self.vorschau.setText("RAW wird neu entwickelt …")
+        self.vorschau.zeige_text("RAW wird neu entwickelt …")
         self._lade_vorschau(z)
 
     # ------------------------------------------------------------ Foto laden
@@ -727,8 +742,7 @@ class ProjektAnsicht(QWidget):
         if not z.vorhanden:
             self.raw_box.setEnabled(False)
             self.varianten.clear()
-            self.vorschau.setPixmap(QPixmap())
-            self.vorschau.setText(f"Datei nicht gefunden:\n{z.pfad}\n\nWurde sie "
+            self.vorschau.zeige_text(f"Datei nicht gefunden:\n{z.pfad}\n\nWurde sie "
                                   "verschoben, umbenannt oder gelöscht? Sie können das "
                                   "Foto mit »− Entfernen« aus dem Projekt nehmen.")
             self.info.setText(os.path.basename(z.pfad) + "  ·  fehlt")
@@ -739,7 +753,7 @@ class ProjektAnsicht(QWidget):
         if z.vorschau is not None:
             self._zeige_zustand(z)
             return
-        self.vorschau.setText("Lade und analysiere …")
+        self.vorschau.zeige_text("Lade und analysiere …")
         self._lade_vorschau(z)
 
     def _lade_vorschau(self, z: FotoZustand):
@@ -845,7 +859,7 @@ class ProjektAnsicht(QWidget):
             objektiv_vignette=self.obj_vig.isChecked(),
             objektiv_ca=self.obj_tca.isChecked(),
             objektiv_profil=alt.objektiv_profil, brennweite=alt.brennweite)
-        self.vorschau.setText("RAW wird neu entwickelt …")
+        self.vorschau.zeige_text("RAW wird neu entwickelt …")
         self._lade_vorschau(z)
 
     def _regler_geaendert(self, *_):
@@ -876,23 +890,23 @@ class ProjektAnsicht(QWidget):
         z = self.aktuell
         if not z or z.vorschau is None:
             return
+        # Original nur einmal je Vorschaubild umwandeln
+        cache = getattr(z, "_pm_original", None)
+        if cache is None or cache[0] is not z.vorschau:
+            z._pm_original = (z.vorschau, zu_pixmap(z.vorschau))
         nach = getattr(z, "_gerendert", None)
-        if nach is None:
-            nach = z.vorschau
-        if self.btn_vergleich.isChecked():
-            bild = np.hstack([z.vorschau, np.zeros((nach.shape[0], 6, 3), np.float32),
-                              nach])
-        elif self.btn_vorher.isChecked():
-            bild = z.vorschau
-        else:
-            bild = nach
-        pm = zu_pixmap(bild)
-        self.vorschau.setPixmap(pm.scaled(self.vorschau.size(), Qt.KeepAspectRatio,
-                                          Qt.SmoothTransformation))
+        fertig = nach is not None
+        self.vorschau.setze_bilder(z._pm_original[1],
+                                   zu_pixmap(nach) if fertig else z._pm_original[1],
+                                   fertig)
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._zeige_vorschau()
+    def ansicht_anzeigen(self, modus):
+        """Knöpfe und Bild auf die gewählte Ansicht setzen (vom Hauptfenster)."""
+        for b in self.ansicht_knoepfe.buttons():
+            b.setChecked(b.property("modus") == modus)
+        self.vorschau.blockSignals(True)
+        self.vorschau.setze_modus(modus)
+        self.vorschau.blockSignals(False)
 
     # ------------------------------------------------------------ Aktionen
     def _variante_gewaehlt(self, item):
@@ -1017,7 +1031,7 @@ class ProjektAnsicht(QWidget):
             if ist_raw(z.pfad):
                 z.raw_opt = raw
                 self._raw_in_gui(raw)
-                self.vorschau.setText("RAW wird neu entwickelt …")
+                self.vorschau.zeige_text("RAW wird neu entwickelt …")
                 self._lade_vorschau(z)   # behält die geladenen Einstellungen
             else:
                 self._zeige_zustand(z)
@@ -1091,6 +1105,9 @@ class Hauptfenster(QMainWindow):
         self.lern = Lernmodell()
         self.zwischenablage: Einstellungen | None = None
         self._aufgaben = []          # Referenzen halten
+        self.ansicht_modus = self.qs.value("ansicht", "bearbeitung")
+        if self.ansicht_modus not in ANSICHTEN:
+            self.ansicht_modus = "bearbeitung"
         ja = lambda k, d: str(self.qs.value(k, d)).lower() == "true"
         self.export_opt = verarbeitung.Exportoptionen(
             format=self.qs.value("format", "jpg"),
@@ -1270,16 +1287,39 @@ class Hauptfenster(QMainWindow):
         self._aktion(m, "Nächstes Foto", self._a("_blaettern", 1), "Right", projekt=True)
         self._aktion(m, "Vorheriges Foto", self._a("_blaettern", -1), "Left",
                      projekt=True)
-        self._aktion(m, "Vorher/Nachher", lambda: self.ansicht() and
-                     self.ansicht().btn_vorher.toggle(), "B", projekt=True)
-        self._aktion(m, "Nebeneinander", lambda: self.ansicht() and
-                     self.ansicht().btn_vergleich.toggle(), "V", projekt=True)
         for i in range(1, 7):
             self._aktion(m, f"Variante {i} wählen", self._a("_variante_nr", i - 1),
                          str(i), projekt=True)
         m.addSeparator()
         self._aktion(m, "Nächstes Projekt", lambda: self.tabs.setCurrentIndex(
             (self.tabs.currentIndex() + 1) % max(1, self.tabs.count())), "Ctrl+Tab")
+
+        m = mb.addMenu("&Ansicht")
+        from PySide6.QtGui import QActionGroup
+        gruppe = QActionGroup(self)
+        self._ansicht_aktionen = {}
+        for modus, text, kurz in (
+                ("bearbeitung", "Nur Bearbeitung", ["E"]),
+                ("nebeneinander", "Nebeneinander: Original | Bearbeitung", ["Y", "V"]),
+                ("umschalten", "Umschalten: Original ⇄ Bearbeitung", []),
+                ("vorhang", "Vorhang: Original links, Bearbeitung rechts", ["Shift+Y"])):
+            a = QAction(text, self, checkable=True)
+            a.setShortcuts([QKeySequence(k) for k in kurz])
+            a.setStatusTip(ERKLAERUNGEN["ansicht_" + modus])
+            a.triggered.connect(lambda _=False, m_=modus: self.setze_ansicht(m_))
+            gruppe.addAction(a)
+            m.addAction(a)
+            self._projekt_aktionen.append(a)
+            self._ansicht_aktionen[modus] = a
+        self._ansicht_aktionen[self.ansicht_modus].setChecked(True)
+        m.addSeparator()
+        a = QAction("Original ⇄ Bearbeitung umschalten", self)
+        a.setShortcuts([QKeySequence("B"), QKeySequence("\\")])
+        a.setStatusTip("Wechselt in die Umschalt-Ansicht bzw. zeigt dort abwechselnd "
+                       "Original und Bearbeitung")
+        a.triggered.connect(lambda: self.ansicht() and self.ansicht().vorschau.umschalten())
+        m.addAction(a)
+        self._projekt_aktionen.append(a)
 
         m = mb.addMenu("&Stapel")
         self._aktion(m, "Stapelverarbeitung …", self._a("stapel_dialog"), "Ctrl+B",
@@ -1464,6 +1504,17 @@ class Hauptfenster(QMainWindow):
                     e.ignore()
                     return
         super().closeEvent(e)
+
+    def setze_ansicht(self, modus):
+        """Ansicht für alle offenen Projekte gleich setzen und merken."""
+        if modus not in ANSICHTEN:
+            return
+        self.ansicht_modus = modus
+        self.qs.setValue("ansicht", modus)
+        if modus in getattr(self, "_ansicht_aktionen", {}):
+            self._ansicht_aktionen[modus].setChecked(True)
+        for a in self.ansichten():
+            a.ansicht_anzeigen(modus)
 
     def _export_opt_speichern(self):
         o = self.export_opt
