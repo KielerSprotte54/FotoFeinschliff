@@ -16,6 +16,7 @@ HILFE_ORDNER = ressource("hilfe")
 THEMEN = [
     ("start", "Willkommen"),
     ("erste_schritte", "Erste Schritte"),
+    ("projekte", "Projekte"),
     ("oberflaeche", "Die Oberfläche"),
     ("varianten", "Varianten & Stile auswählen"),
     ("regler", "Die Regler im Einzelnen"),
@@ -86,8 +87,10 @@ ERKLAERUNGEN = {
                         "manuelle Objektive). Die Wahl gilt für dieses Foto.",
     "objektiv_extras": "Nur mit gefundenem Profil: gleicht die Randabdunklung bzw. die "
                        "farbigen Säume (Querfehler, TCA) genau für dieses Objektiv aus.",
-    "liste": "Alle Fotos des geöffneten Ordners. Mit Strg/Umschalt mehrere auswählen. "
-             "✔ markiert übernommene Fotos.",
+    "liste": "Alle Fotos des Projekts, auch aus verschiedenen Ordnern. Mit Strg/Umschalt "
+             "mehrere auswählen, Entf nimmt sie aus dem Projekt (die Dateien bleiben). "
+             "✔ = übernommen, ✎ = bearbeitet, ⚠ = Datei fehlt. Dateien und Ordner "
+             "lassen sich hierher ziehen.",
     "varianten": "Mehrere fertige Ergebnis-Vorschläge. Klicken übernimmt die Variante "
                  "in die Regler, die Sie dann noch verfeinern können. Tasten 1–6 "
                  "wählen direkt.",
@@ -174,17 +177,17 @@ class HilfeDialog(QDialog):
 KURZANLEITUNG = """
 <h3>Willkommen bei FotoFeinschliff!</h3>
 <ol>
-<li><b>Ordner öffnen</b> (Strg+O) – Ihre Originale werden nie verändert.</li>
+<li><b>Neues Projekt</b> (Strg+N): Namen vergeben und Fotos aus beliebigen Ordnern
+hinzufügen. Ihre Originale werden nie verändert.</li>
 <li>Für jedes Foto erscheinen unten <b>Varianten</b> (Natürlich, Lebendig,
 Dramatisch, Weich &amp; warm, Schwarzweiß). Klicken Sie die schönste an.</li>
 <li>Bei Bedarf mit den <b>Reglern</b> rechts verfeinern.</li>
 <li><b>Enter</b> = Übernehmen &amp; lernen. Das Programm merkt sich Ihre Vorlieben
 und schlägt ab 5 Fotos eine persönliche Variante <i>»Für Sie«</i> vor.</li>
-<li>Mit <b>Stapel → Stapelverarbeitung</b> (Strg+B) bearbeiten Sie den Rest der Serie
-automatisch in Ihrem Stil.</li>
+<li>Mit <b>Stapel → Stapelverarbeitung</b> (Strg+B) exportieren Sie das ganze Projekt.</li>
 </ol>
-<p>Ergebnisse landen im Ausgabeordner (Standard: Unterordner
-<i>FotoFeinschliff_Ausgabe</i>). <b>F1</b> öffnet jederzeit die Hilfe,
+<p>Mehrere Projekte können gleichzeitig offen sein (Registerkarten). Beim Schließen wird
+der Bearbeitungsstand automatisch gespeichert. <b>F1</b> öffnet jederzeit die Hilfe,
 <b>Umschalt+F1</b> erklärt jedes Bedienelement per Klick.</p>
 """
 

@@ -1,6 +1,7 @@
 # FotoFeinschliff
 
-Selbstlernende Fotoverbesserung für JPG und RAW: Varianten zur Auswahl je Foto,
+Selbstlernende Fotoverbesserung für JPG und RAW: Projekte mit Fotos aus beliebigen
+Ordnern (mehrere parallel, Stand wird beim Schließen gespeichert), Varianten zur Auswahl je Foto,
 Stapelverarbeitung, Objektivkorrektur (Lensfun), eingebaute Hilfe (F1) und
 streng nicht-destruktive Arbeitsweise – Originale werden nie verändert.
 

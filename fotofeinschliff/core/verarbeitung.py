@@ -21,10 +21,10 @@ from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.1"
+VERSION = "1.2"
 REZEPT_ENDUNG = ".fotofein.json"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
-AUSGABE_NAMEN = {"FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
+AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
 
 
 # --------------------------------------------------------------- Vorschläge
@@ -207,6 +207,7 @@ def rezept_laden(pfad: str):
 
 # --------------------------------------------------------------- Stapel
 MODI = {
+    "projekt": "Projektstand je Foto (bearbeitete wie eingestellt, übrige automatisch)",
     "gelernt": "Automatik + Gelerntes (bevorzugter Stil je Szene)",
     "stil": "Fester Stil für alle Fotos",
     "einstellungen": "Gleiche Einstellungen für alle Fotos",
@@ -226,6 +227,13 @@ class Stapelauftrag:
     export: Exportoptionen = field(default_factory=Exportoptionen)
     raw: RawOptionen = field(default_factory=RawOptionen)
     parallel: int = 2
+    # Modus "projekt": pfad -> (Einstellungen, RawOptionen, Stil) bearbeiteter Fotos
+    einzel: dict = field(default_factory=dict)
+
+    def raw_fuer(self, pfad: str) -> RawOptionen:
+        if self.modus == "projekt" and pfad in self.einzel:
+            return self.einzel[pfad][1]
+        return self.raw
 
 
 def dateien_im_ordner(ordner: str, unterordner=False) -> list[str]:
@@ -244,7 +252,12 @@ def dateien_im_ordner(ordner: str, unterordner=False) -> list[str]:
 def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
     lesen = originalkopie_anlegen(pfad, a.ausgabeordner) \
         if a.export.originalkopie else pfad
-    bild, info = lade_bild(lesen, a.raw)
+    raw = a.raw_fuer(pfad)
+    bild, info = lade_bild(lesen, raw)
+    if a.modus == "projekt" and pfad in a.einzel:
+        e, raw, stil = a.einzel[pfad]
+        return [exportiere(pfad, a.ausgabeordner, e, a.export, raw, stil or "Projekt",
+                           bild, info)]
     if a.modus == "einstellungen" and a.einstellungen:
         return [exportiere(pfad, a.ausgabeordner, a.einstellungen, a.export, a.raw,
                            "Eigene", bild, info)]
@@ -285,9 +298,8 @@ def _ohne_kopie(opt: Exportoptionen) -> Exportoptionen:
 def stapel(a: Stapelauftrag, lernmodell=None, fortschritt=None,
            abbrechen=lambda: False):
     """Verarbeitet viele Fotos. fortschritt(i, n, datei, fehler|None)."""
-    if a.dateien:
-        pruefe_ausgabeordner(os.path.dirname(os.path.abspath(a.dateien[0])),
-                             a.ausgabeordner)
+    for ordner in {os.path.dirname(os.path.abspath(p)) for p in a.dateien}:
+        pruefe_ausgabeordner(ordner, a.ausgabeordner)   # nie in einen Originalordner
     if a.modus == "varianten" and a.export.originalkopie:
         for p in a.dateien:
             originalkopie_anlegen(p, a.ausgabeordner)

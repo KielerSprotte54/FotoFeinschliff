@@ -95,17 +95,19 @@ class _StapelThread(QThread):
 
 
 class StapelDialog(QDialog):
-    def __init__(self, eltern, alle, ausgewaehlt, ausgabe, export_opt, lern, aktuell):
+    def __init__(self, eltern, alle, ausgewaehlt, ausgabe, export_opt, lern, aktuell,
+                 fotos=None):
         super().__init__(eltern)
         self.setWindowTitle("Stapelverarbeitung")
         self.resize(640, 640)
         self.alle, self.ausgewaehlt, self.lern, self.aktuell = \
             alle, ausgewaehlt, lern, aktuell
+        self.fotos = fotos or {}       # Bearbeitungsstand je Foto (Projekt)
         lay = QVBoxLayout(self)
 
         box = QGroupBox("Welche Fotos?")
         bl = QVBoxLayout(box)
-        self.r_alle = QRadioButton(f"Alle Fotos im Ordner ({len(alle)})")
+        self.r_alle = QRadioButton(f"Alle Fotos im Projekt ({len(alle)})")
         self.r_ausw = QRadioButton(f"Nur ausgewählte Fotos ({len(ausgewaehlt)})")
         self.r_offen = QRadioButton("Nur noch nicht übernommene Fotos")
         (self.r_ausw if len(ausgewaehlt) > 1 else self.r_alle).setChecked(True)
@@ -118,6 +120,9 @@ class StapelDialog(QDialog):
         bl = QVBoxLayout(box)
         self.modus = QButtonGroup(self)
         hinweise = {
+            "projekt": "Für jedes Foto gilt sein Stand im Projekt: Fotos, die Sie "
+                       "bearbeitet oder übernommen haben, werden genau so exportiert. "
+                       "Alle übrigen erhalten Automatik + Gelerntes.",
             "gelernt": "Jedes Foto wird analysiert. Es erhält die Automatik-"
                        "Korrektur, Ihren laut Lernprofil bevorzugten Stil für die "
                        "erkannte Szene und Ihre gelernten Feinkorrekturen.",
@@ -138,7 +143,7 @@ class StapelDialog(QDialog):
             r.setProperty("modus", k)
             self.modus.addButton(r, i)
             bl.addWidget(r)
-            if k == "gelernt":
+            if k == "projekt":
                 r.setChecked(True)
             if k in ("einstellungen", "relativ") and not (aktuell and aktuell.einstellungen):
                 r.setEnabled(False)
@@ -149,7 +154,7 @@ class StapelDialog(QDialog):
         zeile.addWidget(self.stil)
         zeile.addStretch()
         bl.addLayout(zeile)
-        self.erklaerung = QLabel(hinweise["gelernt"])
+        self.erklaerung = QLabel(hinweise["projekt"])
         self.erklaerung.setWordWrap(True)
         self.erklaerung.setStyleSheet("color:#555;")
         bl.addWidget(self.erklaerung)
@@ -208,7 +213,7 @@ class StapelDialog(QDialog):
         if self.r_ausw.isChecked():
             return list(self.ausgewaehlt)
         if self.r_offen.isChecked():
-            fotos = self.parent().fotos
+            fotos = self.fotos
             return [p for p in self.alle if not fotos[p].uebernommen]
         return list(self.alle)
 
@@ -222,6 +227,12 @@ class StapelDialog(QDialog):
             dateien=dateien, ausgabeordner=self.ziel.text(), modus=modus,
             stil=self.stil.currentText(), export=self.export.optionen(),
             parallel=self.parallel.value(), raw=RawOptionen())
+        if modus == "projekt":
+            for p in dateien:
+                z = self.fotos.get(p)
+                if z and (z.bearbeitet or z.uebernommen) and z.einstellungen:
+                    a.einzel[p] = (z.einstellungen.kopie(), z.raw_opt,
+                                   verarbeitung.stilname(z.stil) if z.stil else "")
         if modus in ("einstellungen", "relativ"):
             a.einstellungen = self.aktuell.einstellungen.kopie()
             a.referenz = next((v.einstellungen for v in self.aktuell.vorschlaege

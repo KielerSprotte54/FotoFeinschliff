@@ -231,6 +231,17 @@ def _selbsttest() -> int:
         anwenden(img, vs[1].einstellungen)
         return f"{len(vs)} Varianten berechnet"
 
+    def uebersetzung():
+        from PySide6.QtCore import QTranslator, QLibraryInfo
+        t = QTranslator()
+        assert t.load("qtbase_de", QLibraryInfo.path(QLibraryInfo.TranslationsPath)), \
+            "qtbase_de.qm nicht gefunden"
+        return "deutsch"
+
+    def projekte():
+        from .core import projekt as pj
+        return f"{len(pj.alle_projekte())} gespeichert in {pj.projektordner()}"
+
     def exiftool():
         p = werkzeuge.exiftool_pfad()
         assert p, "nicht gefunden"
@@ -242,6 +253,8 @@ def _selbsttest() -> int:
     pruefe("RAW (LibRaw)", raw)
     pruefe("Oberfläche (Qt)", qt)
     pruefe("Bildverarbeitung", verarbeitung_test)
+    pruefe("Projekte", projekte)
+    pruefe("Qt-Übersetzung", uebersetzung, pflicht=False)
     pruefe("ExifTool", exiftool, pflicht=False)
     for ok, name, info in ergebnisse:
         print(f"{'OK    ' if ok else 'FEHLER'} {name:20s} {info}")

@@ -1,29 +1,37 @@
 """Grafische Oberfläche (PySide6 / Qt)."""
 from __future__ import annotations
 
+import json
 import os
 import traceback
 
 import numpy as np
 from PySide6.QtCore import (Qt, QObject, QRunnable, QThreadPool, Signal, QTimer,
-                            QSize, QSettings)
-from PySide6.QtGui import QAction, QImage, QPixmap, QIcon, QKeySequence
+                            QSize, QSettings, QUrl)
+from PySide6.QtGui import (QAction, QImage, QPixmap, QIcon, QKeySequence, QShortcut,
+                           QDesktopServices, QColor, QBrush)
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QListWidget, QListWidgetItem,
     QSplitter, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QSlider,
     QScrollArea, QGroupBox, QComboBox, QCheckBox, QFileDialog, QMessageBox,
     QProgressDialog, QWhatsThis, QAbstractItemView, QToolButton, QSizePolicy,
+    QTabWidget, QStackedWidget, QInputDialog, QMenu,
 )
 
 from ..core import analyse, anpassungen, verarbeitung
+from ..core import projekt as pj
 from ..core.anpassungen import Einstellungen, BEREICHE
 from ..core.lernen import Lernmodell
 from ..core.loader import (lade_bild, lade_vorschaubild, ist_raw, RawOptionen)
 from .hilfe import HilfeDialog, ERKLAERUNGEN, zeige_kurzanleitung
 from .stapeldialog import StapelDialog, ExportDialog
+from .projektdialoge import (NeuesProjektDialog, ProjektOeffnenDialog, fotos_waehlen,
+                             ordner_waehlen, pfade_aus_drop)
 
 VORSCHAU_KANTE = 1400
 VARIANTE_KANTE = 220
+VORSCHAU_CACHE = 8          # so viele Vorschaubilder je Projekt im Speicher halten
+SICHERUNG_MS = 60_000       # Zwischensicherung offener Projekte jede Minute
 
 
 # --------------------------------------------------------------- Hilfsfunktionen
@@ -53,13 +61,48 @@ class Aufgabe(QRunnable):
         try:
             erg = self.fn(*self.args)
         except Exception:
-            self.signale.fehler.emit(traceback.format_exc())
+            try:
+                self.signale.fehler.emit(traceback.format_exc())
+            except RuntimeError:
+                pass        # Fenster/Projekt wurde inzwischen geschlossen
             return
-        self.signale.fertig.emit(erg)
+        try:
+            self.signale.fertig.emit(erg)
+        except RuntimeError:
+            pass            # Fenster/Projekt wurde inzwischen geschlossen
 
 
 class FotoZustand:
-    """Bearbeitungsstand eines Fotos (nur im Speicher + Rezept beim Export)."""
+    """Bearbeitungsstand eines Fotos im Speicher (wird im Projekt gesichert)."""
+
+    @classmethod
+    def aus_eintrag(cls, e: pj.FotoEintrag) -> "FotoZustand":
+        z = cls(e.pfad)
+        z.raw_opt = e.raw_obj()
+        z.einstellungen = e.einstellungen_obj()
+        z.vorschlag_basis = (Einstellungen.from_dict(e.vorschlag_basis)
+                             if e.vorschlag_basis else None)
+        z.stil = e.stil
+        z.uebernommen = e.uebernommen
+        z.bearbeitet = e.bearbeitet
+        # Unbearbeitete Fotos bekommen beim Öffnen frische Vorschläge
+        if not (z.bearbeitet or z.uebernommen):
+            z.einstellungen = None
+        return z
+
+    def in_eintrag(self, e: pj.FotoEintrag):
+        merken = self.bearbeitet or self.uebernommen
+        e.einstellungen = self.einstellungen.to_dict() if (merken and self.einstellungen) else None
+        e.vorschlag_basis = (self.vorschlag_basis.to_dict()
+                             if (merken and self.vorschlag_basis) else None)
+        e.stil = self.stil if merken else ""
+        e.raw_opt = self.raw_opt.to_dict()
+        e.uebernommen = self.uebernommen
+        e.bearbeitet = self.bearbeitet
+
+    @property
+    def vorhanden(self):
+        return os.path.isfile(self.pfad)
 
     def __init__(self, pfad):
         self.pfad = pfad
@@ -130,45 +173,299 @@ GRUPPEN = [
 ]
 
 
-# --------------------------------------------------------------- Hauptfenster
-class Hauptfenster(QMainWindow):
-    def __init__(self):
+# --------------------------------------------------------------- Projektansicht
+class ProjektAnsicht(QWidget):
+    """Ein geöffnetes Projekt (eine Registerkarte): Fotoliste, Vorschau, Regler."""
+
+    def __init__(self, haupt: "Hauptfenster", projekt: pj.Projekt):
         super().__init__()
-        self.setWindowTitle(f"{verarbeitung.PROGRAMM} {verarbeitung.VERSION}")
-        self.resize(1500, 920)
-        self.qs = QSettings("FotoFeinschliff", "FotoFeinschliff")
-        self.pool = QThreadPool.globalInstance()
-        self.lern = Lernmodell()
+        self.haupt = haupt
+        self.projekt = projekt
         self.fotos: dict[str, FotoZustand] = {}
         self.aktuell: FotoZustand | None = None
-        self.ordner = ""
-        self.ausgabe = self.qs.value("ausgabe", "")
-        self.zwischenablage: Einstellungen | None = None
         self._render_nr = 0
         self._laden_nr = 0
-        self._aufgaben = []          # Referenzen halten
-        ja = lambda k, d: str(self.qs.value(k, d)).lower() == "true"
-        self.export_opt = verarbeitung.Exportoptionen(
-            format=self.qs.value("format", "jpg"),
-            qualitaet=int(self.qs.value("qualitaet", 92)),
-            max_kante=int(self.qs.value("max_kante", 0)),
-            endung=self.qs.value("endung", "_bearbeitet"),
-            originalkopie=ja("originalkopie", "true"),
-            metadaten=ja("metadaten", "true"),
-            rezept=ja("rezept", "true"))
-
+        self._cache: list[str] = []
         self._baue_oberflaeche()
-        self._baue_menues()
+        self.setAcceptDrops(True)
         self.render_timer = QTimer(self, singleShot=True, interval=120)
         self.render_timer.timeout.connect(self._rendern)
-        self._status()
-        if self.qs.value("kurzanleitung_gezeigt", "false") != "true":
-            QTimer.singleShot(400, self._erststart)
+        for e in projekt.fotos:
+            self._foto_eintragen(FotoZustand.aus_eintrag(e))
+        self._zaehler()
+        self._gespeichert = self._stand()
+        self._gesichert = self._gespeichert
+        start = projekt.aktuelles if projekt.aktuelles in self.fotos else None
+        if self.liste.count():
+            zeile = self._zeile(start) if start else 0
+            self.liste.setCurrentRow(max(0, zeile))
 
-    # ------------------------------------------------------------ Aufbau
+    # ------------------------------------------------------------ Gemeinsames
+    lern = property(lambda self: self.haupt.lern)
+    qs = property(lambda self: self.haupt.qs)
+    ausgabe = property(lambda self: self.projekt.ausgabeordner)
+
+    @property
+    def export_opt(self):
+        return self.haupt.export_opt
+
+    @export_opt.setter
+    def export_opt(self, wert):
+        self.haupt.export_opt = wert
+
+    @property
+    def zwischenablage(self):
+        return self.haupt.zwischenablage
+
+    @zwischenablage.setter
+    def zwischenablage(self, wert):
+        self.haupt.zwischenablage = wert
+
+    def _starte(self, fn, *args, fertig=None, fehler=None):
+        self.haupt._starte(fn, *args, fertig=fertig, fehler=fehler)
+
+    def _status(self, text=None):
+        self.haupt._status(text)
+
+    def _fehler(self, text):
+        self.haupt._fehler(text)
+
+    def _export_opt_speichern(self):
+        self.haupt._export_opt_speichern()
+
+    def _ausgabe_sicherstellen(self) -> bool:
+        return bool(self.projekt.ausgabeordner)
+
+    # ------------------------------------------------------------ Speichern
+    def _uebertragen(self):
+        """Bearbeitungsstand aller Fotos ins Projekt schreiben."""
+        for e in self.projekt.fotos:
+            z = self.fotos.get(e.pfad)
+            if z:
+                z.in_eintrag(e)
+
+    def _stand(self) -> str:
+        self._uebertragen()
+        d = self.projekt.to_dict()
+        d.pop("geaendert", None)
+        return json.dumps(d, sort_keys=True)
+
+    @property
+    def ungespeichert(self) -> bool:
+        return self._stand() != self._gespeichert
+
+    def speichern(self):
+        stand = self._stand()
+        self.projekt.speichern()
+        self._gespeichert = self._gesichert = stand
+
+    def zwischensichern(self):
+        """Absturzsicherung, nur wenn sich seit dem Speichern etwas geändert hat."""
+        stand = self._stand()
+        if stand != self._gespeichert and stand != self._gesichert:
+            self.projekt.sicherung_schreiben()
+            self._gesichert = stand
+
+    def titel(self) -> str:
+        return self.projekt.name + (" *" if self.ungespeichert else "")
+
+    # ------------------------------------------------------------ Fotoliste
+    def _zeile(self, pfad) -> int:
+        for i in range(self.liste.count()):
+            if self.liste.item(i).data(Qt.UserRole) == pfad:
+                return i
+        return -1
+
+    def _beschriftung(self, z: FotoZustand) -> str:
+        name = os.path.basename(z.pfad)
+        if not z.vorhanden:
+            return "⚠ " + name + " (fehlt)"
+        return ("✔ " if z.uebernommen else ("✎ " if z.bearbeitet else "")) + name
+
+    def _foto_eintragen(self, z: FotoZustand):
+        self.fotos[z.pfad] = z
+        platzhalter = QPixmap(150, 110)
+        platzhalter.fill(Qt.darkGray)
+        it = QListWidgetItem(QIcon(platzhalter), self._beschriftung(z))
+        it.setData(Qt.UserRole, z.pfad)
+        ordner = os.path.dirname(z.pfad)
+        it.setToolTip(f"{os.path.basename(z.pfad)}\nOrdner: {ordner}")
+        if not z.vorhanden:
+            it.setForeground(QBrush(QColor("#a33")))
+        self.liste.addItem(it)
+        if z.vorhanden:
+            self._starte(lade_vorschaubild, z.pfad, 220,
+                         fertig=lambda img, it=it: self._icon_setzen(it, img),
+                         fehler=lambda _: None)
+
+    def _icon_setzen(self, it, img):
+        try:
+            it.setIcon(QIcon(zu_pixmap(img)))
+        except RuntimeError:
+            pass   # Eintrag wurde inzwischen entfernt
+
+    def _zaehler(self):
+        n = len(self.fotos)
+        fertig = sum(1 for z in self.fotos.values() if z.uebernommen)
+        bearbeitet = sum(1 for z in self.fotos.values() if z.bearbeitet and not z.uebernommen)
+        fehlen = sum(1 for z in self.fotos.values() if not z.vorhanden)
+        ordner = len({os.path.dirname(p) for p in self.fotos})
+        t = f"{n} Fotos aus {ordner} Ordner(n) · ✔ {fertig} · ✎ {bearbeitet}"
+        if fehlen:
+            t += f" · ⚠ {fehlen} fehlen"
+        self.zaehler.setText(t)
+
+    def _beschriftung_aktualisieren(self, z):
+        i = self._zeile(z.pfad)
+        if i >= 0:
+            self.liste.item(i).setText(self._beschriftung(z))
+        self._zaehler()
+
+    def fotos_hinzufuegen(self, pfade) -> int:
+        neu = self.projekt.hinzufuegen(pfade)
+        quellen = {os.path.normcase(os.path.dirname(p)) for p in neu}
+        if os.path.normcase(os.path.abspath(self.projekt.ausgabeordner)) in quellen:
+            QMessageBox.warning(self, "Ausgabeordner",
+                                "Einige Fotos liegen im Ausgabeordner dieses Projekts. "
+                                "Bitte für das Projekt einen anderen Ausgabeordner "
+                                "festlegen (Projekt → Ausgabeordner festlegen).")
+        for p in neu:
+            self._foto_eintragen(FotoZustand(p))
+        self._zaehler()
+        if neu and self.liste.currentRow() < 0:
+            self.liste.setCurrentRow(0)
+        uebersprungen = len(list(pfade)) - len(neu) if isinstance(pfade, list) else 0
+        self._status(f"{len(neu)} Fotos hinzugefügt"
+                     + (f", {uebersprungen} übersprungen (schon im Projekt oder kein "
+                        "Foto)" if uebersprungen > 0 else "") + ".")
+        self.haupt._titel_aktualisieren()
+        return len(neu)
+
+    def fotos_hinzufuegen_dialog(self):
+        start = os.path.dirname(self.aktuell.pfad) if self.aktuell else \
+            self.qs.value("ordner", "")
+        pfade = fotos_waehlen(self, start)
+        if pfade:
+            self.qs.setValue("ordner", os.path.dirname(pfade[0]))
+            self.fotos_hinzufuegen(pfade)
+
+    def ordner_hinzufuegen_dialog(self):
+        pfade = ordner_waehlen(self, self.qs.value("ordner", ""))
+        if pfade:
+            self.qs.setValue("ordner", os.path.dirname(pfade[0]))
+            self.fotos_hinzufuegen(pfade)
+
+    def auswahl_entfernen(self):
+        """Nimmt die ausgewählten Fotos aus dem Projekt (Dateien bleiben erhalten)."""
+        pfade = [it.data(Qt.UserRole) for it in self.liste.selectedItems()]
+        if not pfade:
+            return
+        bearbeitet = sum(1 for p in pfade if self.fotos[p].bearbeitet or
+                         self.fotos[p].uebernommen)
+        if bearbeitet and QMessageBox.question(
+                self, "Aus dem Projekt entfernen",
+                f"{len(pfade)} Foto(s) aus dem Projekt entfernen?\n\n"
+                f"Bei {bearbeitet} davon geht der Bearbeitungsstand verloren. "
+                "Die Fotodateien selbst bleiben unverändert.") != QMessageBox.Yes:
+            return
+        zeile = min(self._zeile(p) for p in pfade)
+        self.liste.blockSignals(True)
+        for p in pfade:
+            i = self._zeile(p)
+            if i >= 0:
+                self.liste.takeItem(i)
+            self.fotos.pop(p, None)
+            if p in self._cache:
+                self._cache.remove(p)
+        self.liste.blockSignals(False)
+        self.projekt.entfernen(pfade)
+        if self.aktuell and self.aktuell.pfad in pfade:
+            self.aktuell = None
+            self.varianten.clear()
+            self.vorschau.setPixmap(QPixmap())
+            self.vorschau.setText("")
+        self._zaehler()
+        if self.liste.count():
+            self.liste.setCurrentRow(min(zeile, self.liste.count() - 1))
+        self._status(f"{len(pfade)} Foto(s) aus dem Projekt entfernt – die Dateien "
+                     "bleiben erhalten.")
+        self.haupt._titel_aktualisieren()
+
+    def _kontextmenue(self, pos):
+        m = QMenu(self)
+        m.addAction("Fotos hinzufügen …", self.fotos_hinzufuegen_dialog)
+        m.addAction("Ordner hinzufügen …", self.ordner_hinzufuegen_dialog)
+        m.addSeparator()
+        n = len(self.liste.selectedItems())
+        a = m.addAction(f"{n} Foto(s) aus dem Projekt entfernen\tEntf",
+                        self.auswahl_entfernen)
+        a.setEnabled(n > 0)
+        it = self.liste.itemAt(pos)
+        if it:
+            ordner = os.path.dirname(it.data(Qt.UserRole))
+            m.addAction("Ordner des Fotos öffnen",
+                        lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(ordner)))
+        m.exec(self.liste.mapToGlobal(pos))
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        self.fotos_hinzufuegen(pfade_aus_drop(e.mimeData().urls(), self))
+
+    def _merke_vorschau(self, z):
+        """Begrenzt den Speicherbedarf: nur die letzten Vorschaubilder behalten."""
+        if z.pfad in self._cache:
+            self._cache.remove(z.pfad)
+        self._cache.append(z.pfad)
+        while len(self._cache) > VORSCHAU_CACHE:
+            alt = self.fotos.get(self._cache.pop(0))
+            if alt is not None and alt is not self.aktuell:
+                alt.vorschau = None
+                alt._gerendert = None
+
+    # ------------------------------------------------------------ Ausgabe
+    def ausgabe_waehlen(self):
+        d = QFileDialog.getExistingDirectory(self, "Ausgabeordner für dieses Projekt",
+                                             self.projekt.ausgabeordner)
+        if not d:
+            return
+        if os.path.normcase(os.path.abspath(d)) in {os.path.normcase(q)
+                                                    for q in self.projekt.quellordner()}:
+            QMessageBox.warning(self, "Ausgabeordner",
+                                "Dieser Ordner enthält Originale des Projekts. Bitte "
+                                "einen eigenen Ausgabeordner wählen.")
+            return
+        self.projekt.ausgabeordner = d
+        self._status()
+        self.haupt._titel_aktualisieren()
+
+    def ausgabe_anzeigen(self):
+        os.makedirs(self.projekt.ausgabeordner, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.projekt.ausgabeordner))
+
     def _baue_oberflaeche(self):
         split = QSplitter(Qt.Horizontal)
-        # links: Fotoliste
+        # links: Werkzeugleiste + Fotoliste des Projekts
+        links = QWidget()
+        ll = QVBoxLayout(links)
+        ll.setContentsMargins(0, 0, 0, 0)
+        werkzeuge = QHBoxLayout()
+        for text, tipp, fn in (
+                ("+ Fotos", "Einzelne Fotos aus beliebigen Ordnern hinzufügen (Strg+I)",
+                 self.fotos_hinzufuegen_dialog),
+                ("+ Ordner", "Alle Fotos eines Ordners hinzufügen",
+                 self.ordner_hinzufuegen_dialog),
+                ("− Entfernen", "Ausgewählte Fotos aus dem Projekt nehmen (Entf). "
+                 "Die Dateien selbst bleiben unverändert.", self.auswahl_entfernen)):
+            b = QToolButton()
+            b.setText(text)
+            b.setToolTip(tipp)
+            b.clicked.connect(fn)
+            werkzeuge.addWidget(b)
+        werkzeuge.addStretch()
+        ll.addLayout(werkzeuge)
         self.liste = QListWidget()
         self.liste.setViewMode(QListWidget.IconMode)
         self.liste.setIconSize(QSize(150, 110))
@@ -180,7 +477,15 @@ class Hauptfenster(QMainWindow):
         self.liste.currentItemChanged.connect(self._foto_gewaehlt)
         self.liste.setWhatsThis(ERKLAERUNGEN["liste"])
         self.liste.setMinimumWidth(190)
-        split.addWidget(self.liste)
+        self.liste.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.liste.customContextMenuRequested.connect(self._kontextmenue)
+        QShortcut(QKeySequence(Qt.Key_Delete), self.liste, self.auswahl_entfernen,
+                  context=Qt.WidgetShortcut)
+        self.zaehler = QLabel("")
+        self.zaehler.setStyleSheet("color:#666;")
+        ll.addWidget(self.liste, 1)
+        ll.addWidget(self.zaehler)
+        split.addWidget(links)
 
         # Mitte: Vorschau + Varianten
         mitte = QWidget()
@@ -199,8 +504,8 @@ class Hauptfenster(QMainWindow):
         leiste.addStretch()
         leiste.addWidget(self.info)
         ml.addLayout(leiste)
-        self.vorschau = QLabel("Öffnen Sie einen Ordner mit Fotos\n"
-                               "(Datei → Ordner öffnen …, Strg+O)")
+        self.vorschau = QLabel("Fügen Sie Fotos hinzu: Knopf »+ Fotos« oder »+ Ordner«\n"
+                               "oder Dateien und Ordner hierher ziehen.")
         self.vorschau.setAlignment(Qt.AlignCenter)
         self.vorschau.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.vorschau.setMinimumSize(400, 300)
@@ -273,7 +578,9 @@ class Hauptfenster(QMainWindow):
         rechts.setMinimumWidth(300)
         split.addWidget(rechts)
         split.setSizes([230, 900, 330])
-        self.setCentralWidget(split)
+        aussen = QVBoxLayout(self)
+        aussen.setContentsMargins(0, 0, 0, 0)
+        aussen.addWidget(split)
 
     def _baue_raw_gruppe(self):
         self.raw_box = QGroupBox("RAW-Entwicklung (nur bei RAW-Dateien)")
@@ -410,151 +717,22 @@ class Hauptfenster(QMainWindow):
         self.vorschau.setText("RAW wird neu entwickelt …")
         self._lade_vorschau(z)
 
-    def _aktion(self, menue, text, fn, kurz=None, tipp=None):
-        a = QAction(text, self)
-        if kurz:
-            a.setShortcut(QKeySequence(kurz))
-        if tipp:
-            a.setStatusTip(tipp)
-        a.triggered.connect(fn)
-        menue.addAction(a)
-        return a
-
-    def _baue_menues(self):
-        mb = self.menuBar()
-        m = mb.addMenu("&Datei")
-        self._aktion(m, "Ordner öffnen …", self.ordner_oeffnen, "Ctrl+O")
-        self._aktion(m, "Ausgabeordner festlegen …", self.ausgabe_waehlen)
-        self._aktion(m, "Rezept laden (.fotofein.json) …", self.rezept_laden)
-        m.addSeparator()
-        self._aktion(m, "Aktuelles Foto exportieren …", self.exportieren, "Ctrl+E")
-        self._aktion(m, "Ausgabeordner im Dateimanager öffnen",
-                     self.ausgabe_anzeigen)
-        m.addSeparator()
-        self._aktion(m, "Beenden", self.close, "Ctrl+Q")
-
-        m = mb.addMenu("&Bearbeiten")
-        self._aktion(m, "Automatik anwenden", self.automatik, "A")
-        self._aktion(m, "Alle Regler auf 0", self.zuruecksetzen)
-        self._aktion(m, "Einstellungen kopieren", self.kopieren, "Ctrl+Shift+C")
-        self._aktion(m, "Einstellungen einfügen", self.einfuegen, "Ctrl+Shift+V")
-        self._aktion(m, "Einstellungen auf ausgewählte Fotos übertragen",
-                     self.auf_auswahl)
-        m.addSeparator()
-        self._aktion(m, "Übernehmen & lernen", self.uebernehmen, "Return")
-        self._aktion(m, "Nächstes Foto", lambda: self._blaettern(1), "Right")
-        self._aktion(m, "Vorheriges Foto", lambda: self._blaettern(-1), "Left")
-        self._aktion(m, "Vorher/Nachher", self.btn_vorher.toggle, "B")
-        self._aktion(m, "Nebeneinander", self.btn_vergleich.toggle, "V")
-        for i in range(1, 7):
-            self._aktion(m, f"Variante {i} wählen",
-                         lambda _=False, i=i: self._variante_nr(i - 1), str(i))
-
-        m = mb.addMenu("&Stapel")
-        self._aktion(m, "Stapelverarbeitung …", self.stapel_dialog, "Ctrl+B",
-                     "Viele Fotos auf einmal bearbeiten")
-
-        m = mb.addMenu("&KI && Lernen")
-        self.akt_lernen = self._aktion(m, "Lernen aktiv", self._lernen_umschalten)
-        self.akt_lernen.setCheckable(True)
-        self.akt_lernen.setChecked(self.lern.aktiv)
-        self._aktion(m, "Lernstatistik anzeigen", self.lernstatistik)
-        m.addSeparator()
-        self._aktion(m, "Lernprofil exportieren …", self.profil_export)
-        self._aktion(m, "Lernprofil importieren …", self.profil_import)
-        self._aktion(m, "Lernprofil zurücksetzen …", self.profil_reset)
-
-        m = mb.addMenu("&Hilfe")
-        self._aktion(m, "Hilfe", lambda: self.hilfe(), "F1")
-        self._aktion(m, "Was ist das?", QWhatsThis.enterWhatsThisMode, "Shift+F1")
-        self._aktion(m, "Kurzanleitung", lambda: zeige_kurzanleitung(self))
-        self._aktion(m, "Tastenkürzel", lambda: self.hilfe("tastenkuerzel"))
-        self._aktion(m, "Fragen & Probleme", lambda: self.hilfe("probleme"))
-        m.addSeparator()
-        self._aktion(m, "Über FotoFeinschliff", self.ueber)
-
-    # ------------------------------------------------------------ Status
-    def _status(self, text=None):
-        st = self.lern.statistik()
-        lern = (f"Lernprofil: {st['beispiele']} Beispiele"
-                + ("" if st["modell_bereit"] else
-                   f" (persönliche Vorschläge ab {self.lern.MIN_BEISPIELE})"))
-        if not self.lern.aktiv:
-            lern += " – Lernen AUS"
-        aus = f"Ausgabe: {self.ausgabe or '(noch nicht festgelegt)'}"
-        self.statusBar().showMessage(text or f"{lern}   |   {aus}")
-
-    def _starte(self, fn, *args, fertig=None, fehler=None):
-        a = Aufgabe(fn, *args)
-        if fertig:
-            a.signale.fertig.connect(fertig)
-        a.signale.fehler.connect(fehler or self._fehler)
-        self._aufgaben.append(a)
-        a.signale.fertig.connect(lambda _: self._aufraeumen(a))
-        a.signale.fehler.connect(lambda _: self._aufraeumen(a))
-        self.pool.start(a)
-
-    def _aufraeumen(self, a):
-        if a in self._aufgaben:
-            self._aufgaben.remove(a)
-
-    def _fehler(self, text):
-        QMessageBox.warning(self, "Fehler", text[-1500:])
-
-    # ------------------------------------------------------------ Ordner
-    def ordner_oeffnen(self, ordner=None):
-        ordner = ordner or QFileDialog.getExistingDirectory(
-            self, "Ordner mit Fotos wählen", self.qs.value("ordner", ""))
-        if not ordner:
-            return
-        self.qs.setValue("ordner", ordner)
-        self.ordner = ordner
-        if not self.ausgabe or os.path.abspath(self.ausgabe) == os.path.abspath(ordner):
-            self.ausgabe = os.path.join(ordner, "FotoFeinschliff_Ausgabe")
-        dateien = verarbeitung.dateien_im_ordner(ordner)
-        self.liste.clear()
-        self.fotos = {p: FotoZustand(p) for p in dateien}
-        platzhalter = QPixmap(150, 110)
-        platzhalter.fill(Qt.darkGray)
-        for p in dateien:
-            it = QListWidgetItem(QIcon(platzhalter), os.path.basename(p))
-            it.setData(Qt.UserRole, p)
-            it.setToolTip(p)
-            self.liste.addItem(it)
-            self._starte(lade_vorschaubild, p, 220,
-                         fertig=lambda img, it=it: it.setIcon(QIcon(zu_pixmap(img))),
-                         fehler=lambda _: None)
-        self._status(f"{len(dateien)} Fotos gefunden in {ordner}")
-        if dateien:
-            self.liste.setCurrentRow(0)
-
-    def ausgabe_waehlen(self):
-        d = QFileDialog.getExistingDirectory(self, "Ausgabeordner wählen",
-                                             self.ausgabe or self.ordner)
-        if not d:
-            return
-        if self.ordner and os.path.abspath(d) == os.path.abspath(self.ordner):
-            QMessageBox.warning(self, "Ausgabeordner",
-                                "Der Ausgabeordner darf nicht der Ordner der "
-                                "Originale sein.")
-            return
-        self.ausgabe = d
-        self.qs.setValue("ausgabe", d)
-        self._status()
-
-    def ausgabe_anzeigen(self):
-        from PySide6.QtGui import QDesktopServices
-        from PySide6.QtCore import QUrl
-        if self.ausgabe:
-            os.makedirs(self.ausgabe, exist_ok=True)
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self.ausgabe))
-
     # ------------------------------------------------------------ Foto laden
     def _foto_gewaehlt(self, item, _alt=None):
         if not item:
             return
         z = self.fotos[item.data(Qt.UserRole)]
         self.aktuell = z
+        self.projekt.aktuelles = z.pfad
+        if not z.vorhanden:
+            self.raw_box.setEnabled(False)
+            self.varianten.clear()
+            self.vorschau.setPixmap(QPixmap())
+            self.vorschau.setText(f"Datei nicht gefunden:\n{z.pfad}\n\nWurde sie "
+                                  "verschoben, umbenannt oder gelöscht? Sie können das "
+                                  "Foto mit »− Entfernen« aus dem Projekt nehmen.")
+            self.info.setText(os.path.basename(z.pfad) + "  ·  fehlt")
+            return
         self.raw_box.setEnabled(ist_raw(z.pfad))
         self._raw_in_gui(z.raw_opt)
         self.info.setText(os.path.basename(z.pfad) + (" (RAW)" if ist_raw(z.pfad) else ""))
@@ -576,6 +754,7 @@ class Hauptfenster(QMainWindow):
         def fertig(erg):
             img, m, vs, info = erg
             z.vorschau, z.merkmale, z.vorschlaege = img, m, vs
+            self._merke_vorschau(z)
             z.objektiv_text = info.objektiv
             if z is self.aktuell:
                 self.obj_profil.setText(info.objektiv or "–")
@@ -673,7 +852,9 @@ class Hauptfenster(QMainWindow):
         if self.aktuell and self.aktuell.vorschau is not None:
             self.aktuell.einstellungen = self._gui_zu_einstellungen()
             self.aktuell.uebernommen = False
-            self.aktuell.bearbeitet = True
+            if not self.aktuell.bearbeitet:
+                self.aktuell.bearbeitet = True
+                self._beschriftung_aktualisieren(self.aktuell)
             self.render_timer.start()
 
     # ------------------------------------------------------------ Rendern
@@ -724,6 +905,7 @@ class Hauptfenster(QMainWindow):
         z.stil = v.stil
         z.uebernommen = False
         z.bearbeitet = True
+        self._beschriftung_aktualisieren(z)
         self._zeige_zustand(z)
 
     def _variante_nr(self, i):
@@ -756,9 +938,7 @@ class Hauptfenster(QMainWindow):
         self.lern.merken(z.merkmale, z.vorschlag_basis or z.einstellungen,
                          z.einstellungen, verarbeitung.stilname(z.stil))
         z.uebernommen = True
-        it = self.liste.currentItem()
-        if it and not it.text().startswith("✔ "):
-            it.setText("✔ " + it.text())
+        self._beschriftung_aktualisieren(z)
         # Vorschläge der noch nicht geöffneten Fotos aktualisieren sich beim Laden
         for anderes in self.fotos.values():
             if anderes is not z and not anderes.uebernommen and not anderes.bearbeitet:
@@ -795,13 +975,9 @@ class Hauptfenster(QMainWindow):
             z.einstellungen = self.aktuell.einstellungen.kopie()
             z.stil = "Übertragen"
             z.bearbeitet = True
+            self._beschriftung_aktualisieren(z)
             n += 1
         self._status(f"Einstellungen auf {n} weitere Fotos übertragen.")
-
-    def _ausgabe_sicherstellen(self) -> bool:
-        if not self.ausgabe:
-            self.ausgabe_waehlen()
-        return bool(self.ausgabe)
 
     def exportieren(self):
         z = self.aktuell
@@ -827,25 +1003,6 @@ class Hauptfenster(QMainWindow):
                      z.einstellungen.kopie(), self.export_opt, z.raw_opt,
                      z.stil, fertig=fertig, fehler=fehler)
 
-    def _export_opt_speichern(self):
-        o = self.export_opt
-        for k in ("format", "qualitaet", "max_kante", "endung"):
-            self.qs.setValue(k, getattr(o, k))
-        for k in ("originalkopie", "metadaten", "rezept"):
-            self.qs.setValue(k, "true" if getattr(o, k) else "false")
-
-    def stapel_dialog(self):
-        if not self.fotos:
-            QMessageBox.information(self, "Stapel", "Bitte zuerst einen Ordner öffnen.")
-            return
-        if not self._ausgabe_sicherstellen():
-            return
-        ausgewaehlt = [it.data(Qt.UserRole) for it in self.liste.selectedItems()]
-        dlg = StapelDialog(self, list(self.fotos), ausgewaehlt, self.ausgabe,
-                           self.export_opt, self.lern, self.aktuell)
-        dlg.exec()
-        self._status()
-
     def rezept_laden(self):
         if not self.aktuell or self.aktuell.vorschau is None:
             return
@@ -864,6 +1021,456 @@ class Hauptfenster(QMainWindow):
                 self._lade_vorschau(z)   # behält die geladenen Einstellungen
             else:
                 self._zeige_zustand(z)
+
+    def stapel_dialog(self):
+        vorhanden = [p for p, z in self.fotos.items() if z.vorhanden]
+        if not vorhanden:
+            QMessageBox.information(self, "Stapel", "Das Projekt enthält noch keine "
+                                    "(vorhandenen) Fotos.")
+            return
+        ausgewaehlt = [it.data(Qt.UserRole) for it in self.liste.selectedItems()
+                       if self.fotos[it.data(Qt.UserRole)].vorhanden]
+        dlg = StapelDialog(self.haupt, vorhanden, ausgewaehlt, self.projekt.ausgabeordner,
+                           self.export_opt, self.lern, self.aktuell, self.fotos)
+        dlg.exec()
+        self._status()
+
+
+# --------------------------------------------------------------- Startseite
+class Startseite(QWidget):
+    def __init__(self, haupt):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.addStretch(2)
+        titel = QLabel(f"<h1>{verarbeitung.PROGRAMM}</h1>"
+                       "<p>Projekte bündeln Fotos aus beliebigen Ordnern. Mehrere "
+                       "Projekte können gleichzeitig geöffnet sein; beim Schließen wird "
+                       "der Bearbeitungsstand automatisch gespeichert.</p>")
+        titel.setAlignment(Qt.AlignCenter)
+        titel.setWordWrap(True)
+        lay.addWidget(titel)
+        zeile = QHBoxLayout()
+        zeile.addStretch()
+        for text, fn in (("Neues Projekt …", haupt.projekt_neu),
+                         ("Projekt öffnen …", haupt.projekt_oeffnen),
+                         ("Ordner als Projekt öffnen …", haupt.ordner_als_projekt)):
+            b = QPushButton(text)
+            b.setMinimumHeight(44)
+            b.setMinimumWidth(200)
+            b.clicked.connect(fn)
+            zeile.addWidget(b)
+        zeile.addStretch()
+        lay.addLayout(zeile)
+        self.zuletzt = QLabel("")
+        self.zuletzt.setAlignment(Qt.AlignCenter)
+        self.zuletzt.setOpenExternalLinks(False)
+        self.zuletzt.linkActivated.connect(haupt.oeffne_projektdatei)
+        lay.addWidget(self.zuletzt)
+        lay.addStretch(3)
+        self.aktualisieren()
+
+    def aktualisieren(self):
+        liste = pj.alle_projekte()[:6]
+        if not liste:
+            self.zuletzt.setText("")
+            return
+        zeilen = "".join(
+            f"<a href='{e['datei']}'>{e['name']}</a> "
+            f"<span style='color:#777'>({e['fotos']} Fotos)</span><br>" for e in liste)
+        self.zuletzt.setText(f"<p><b>Zuletzt bearbeitet</b><br>{zeilen}</p>")
+
+
+# --------------------------------------------------------------- Hauptfenster
+class Hauptfenster(QMainWindow):
+    def __init__(self, offene_wiederherstellen=True):
+        super().__init__()
+        self.setWindowTitle(f"{verarbeitung.PROGRAMM} {verarbeitung.VERSION}")
+        self.resize(1500, 920)
+        self.qs = QSettings("FotoFeinschliff", "FotoFeinschliff")
+        self.pool = QThreadPool.globalInstance()
+        self.lern = Lernmodell()
+        self.zwischenablage: Einstellungen | None = None
+        self._aufgaben = []          # Referenzen halten
+        ja = lambda k, d: str(self.qs.value(k, d)).lower() == "true"
+        self.export_opt = verarbeitung.Exportoptionen(
+            format=self.qs.value("format", "jpg"),
+            qualitaet=int(self.qs.value("qualitaet", 92)),
+            max_kante=int(self.qs.value("max_kante", 0)),
+            endung=self.qs.value("endung", "_bearbeitet"),
+            originalkopie=ja("originalkopie", "true"),
+            metadaten=ja("metadaten", "true"),
+            rezept=ja("rezept", "true"))
+
+        self.stapel = QStackedWidget()
+        self.startseite = Startseite(self)
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(True)
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabCloseRequested.connect(lambda i: self.projekt_schliessen(i))
+        self.tabs.currentChanged.connect(lambda _: (self._status(), self._menues_an()))
+        self.stapel.addWidget(self.startseite)
+        self.stapel.addWidget(self.tabs)
+        self.setCentralWidget(self.stapel)
+        self._baue_menues()
+        self.prueftimer = QTimer(self, interval=1500)
+        self.prueftimer.timeout.connect(self._titel_aktualisieren)
+        self.prueftimer.start()
+        self.sicherungstimer = QTimer(self, interval=SICHERUNG_MS)
+        self.sicherungstimer.timeout.connect(self._zwischensichern)
+        self.sicherungstimer.start()
+        self._menues_an()
+        self._status()
+        if offene_wiederherstellen:
+            for datei in self.qs.value("offene_projekte", []) or []:
+                if os.path.exists(datei):
+                    self.oeffne_projektdatei(datei, still=True)
+            aktiv = self.qs.value("aktives_projekt", "")
+            for i in range(self.tabs.count()):
+                if self.tabs.widget(i).projekt.datei == aktiv:
+                    self.tabs.setCurrentIndex(i)
+        if self.qs.value("kurzanleitung_gezeigt", "false") != "true":
+            QTimer.singleShot(400, self._erststart)
+
+    # ------------------------------------------------------------ Hilfsmittel
+    def ansicht(self) -> ProjektAnsicht | None:
+        w = self.tabs.currentWidget()
+        return w if isinstance(w, ProjektAnsicht) else None
+
+    def ansichten(self) -> list[ProjektAnsicht]:
+        return [self.tabs.widget(i) for i in range(self.tabs.count())]
+
+    def _a(self, name, *args):
+        """Menübefehl an das aktuelle Projekt weiterreichen."""
+        def ausfuehren(*_):
+            a = self.ansicht()
+            if a is None:
+                self._status("Bitte zuerst ein Projekt anlegen oder öffnen.")
+                return
+            getattr(a, name)(*args)
+        return ausfuehren
+
+    def _starte(self, fn, *args, fertig=None, fehler=None):
+        a = Aufgabe(fn, *args)
+        if fertig:
+            def sicher(erg, fertig=fertig):
+                try:
+                    fertig(erg)
+                except RuntimeError:
+                    pass    # Ziel (z. B. ein geschlossenes Projekt) gibt es nicht mehr
+            a.signale.fertig.connect(sicher)
+        a.signale.fehler.connect(fehler or self._fehler)
+        self._aufgaben.append(a)
+        a.signale.fertig.connect(lambda _: self._aufraeumen(a))
+        a.signale.fehler.connect(lambda _: self._aufraeumen(a))
+        self.pool.start(a)
+
+    def _aufraeumen(self, a):
+        if a in self._aufgaben:
+            self._aufgaben.remove(a)
+
+    def _fehler(self, text):
+        QMessageBox.warning(self, "Fehler", text[-1500:])
+
+    def _status(self, text=None):
+        st = self.lern.statistik()
+        lern = (f"Lernprofil: {st['beispiele']} Beispiele"
+                + ("" if st["modell_bereit"] else
+                   f" (persönliche Vorschläge ab {self.lern.MIN_BEISPIELE})"))
+        if not self.lern.aktiv:
+            lern += " – Lernen AUS"
+        a = self.ansicht()
+        if a:
+            info = f"Projekt »{a.projekt.name}«   |   Ausgabe: {a.projekt.ausgabeordner}"
+        else:
+            info = "Kein Projekt geöffnet"
+        self.statusBar().showMessage(text or f"{lern}   |   {info}")
+
+    def _titel_aktualisieren(self):
+        for i, a in enumerate(self.ansichten()):
+            t = a.titel()
+            if self.tabs.tabText(i) != t:
+                self.tabs.setTabText(i, t)
+            self.tabs.setTabToolTip(i, f"{a.projekt.name}\n{len(a.fotos)} Fotos\n"
+                                       f"Ausgabe: {a.projekt.ausgabeordner}")
+
+    def _zwischensichern(self):
+        for a in self.ansichten():
+            try:
+                a.zwischensichern()
+            except Exception:
+                pass
+
+    def _menues_an(self):
+        an = self.ansicht() is not None
+        for akt in getattr(self, "_projekt_aktionen", []):
+            akt.setEnabled(an)
+        self.stapel.setCurrentWidget(self.tabs if an else self.startseite)
+        if not an:
+            self.startseite.aktualisieren()
+
+    def _aktion(self, menue, text, fn, kurz=None, tipp=None, projekt=False):
+        a = QAction(text, self)
+        if kurz:
+            a.setShortcut(QKeySequence(kurz))
+        if tipp:
+            a.setStatusTip(tipp)
+        a.triggered.connect(fn)
+        menue.addAction(a)
+        if projekt:
+            self._projekt_aktionen.append(a)
+        return a
+
+    def _baue_menues(self):
+        self._projekt_aktionen = []
+        mb = self.menuBar()
+        m = mb.addMenu("&Projekt")
+        self._aktion(m, "Neues Projekt …", self.projekt_neu, "Ctrl+N")
+        self._aktion(m, "Projekt öffnen …", self.projekt_oeffnen, "Ctrl+O")
+        self._aktion(m, "Ordner als neues Projekt öffnen …", self.ordner_als_projekt,
+                     "Ctrl+Shift+O")
+        m.addSeparator()
+        self._aktion(m, "Fotos hinzufügen …", self._a("fotos_hinzufuegen_dialog"),
+                     "Ctrl+I", projekt=True)
+        self._aktion(m, "Ordner hinzufügen …", self._a("ordner_hinzufuegen_dialog"),
+                     "Ctrl+Shift+I", projekt=True)
+        self._aktion(m, "Ausgewählte Fotos aus dem Projekt entfernen (Entf)",
+                     self._a("auswahl_entfernen"), projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Projekt speichern", self.projekt_speichern, "Ctrl+S", projekt=True)
+        self._aktion(m, "Projekt umbenennen …", self.projekt_umbenennen, projekt=True)
+        self._aktion(m, "Projekt schließen (speichert)", lambda: self.projekt_schliessen(),
+                     "Ctrl+W", projekt=True)
+        self._aktion(m, "Projekt schließen ohne zu speichern …",
+                     self.schliessen_ohne_speichern, projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Ausgabeordner festlegen …", self._a("ausgabe_waehlen"),
+                     projekt=True)
+        self._aktion(m, "Ausgabeordner im Dateimanager öffnen",
+                     self._a("ausgabe_anzeigen"), projekt=True)
+        self._aktion(m, "Rezept laden (.fotofein.json) …", self._a("rezept_laden"),
+                     projekt=True)
+        self._aktion(m, "Aktuelles Foto exportieren …", self._a("exportieren"),
+                     "Ctrl+E", projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Beenden", self.close, "Ctrl+Q")
+
+        m = mb.addMenu("&Bearbeiten")
+        self._aktion(m, "Automatik anwenden", self._a("automatik"), "A", projekt=True)
+        self._aktion(m, "Alle Regler auf 0", self._a("zuruecksetzen"), projekt=True)
+        self._aktion(m, "Einstellungen kopieren", self._a("kopieren"), "Ctrl+Shift+C",
+                     projekt=True)
+        self._aktion(m, "Einstellungen einfügen", self._a("einfuegen"), "Ctrl+Shift+V",
+                     projekt=True)
+        self._aktion(m, "Einstellungen auf ausgewählte Fotos übertragen",
+                     self._a("auf_auswahl"), projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Übernehmen & lernen", self._a("uebernehmen"), "Return",
+                     projekt=True)
+        self._aktion(m, "Nächstes Foto", self._a("_blaettern", 1), "Right", projekt=True)
+        self._aktion(m, "Vorheriges Foto", self._a("_blaettern", -1), "Left",
+                     projekt=True)
+        self._aktion(m, "Vorher/Nachher", lambda: self.ansicht() and
+                     self.ansicht().btn_vorher.toggle(), "B", projekt=True)
+        self._aktion(m, "Nebeneinander", lambda: self.ansicht() and
+                     self.ansicht().btn_vergleich.toggle(), "V", projekt=True)
+        for i in range(1, 7):
+            self._aktion(m, f"Variante {i} wählen", self._a("_variante_nr", i - 1),
+                         str(i), projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Nächstes Projekt", lambda: self.tabs.setCurrentIndex(
+            (self.tabs.currentIndex() + 1) % max(1, self.tabs.count())), "Ctrl+Tab")
+
+        m = mb.addMenu("&Stapel")
+        self._aktion(m, "Stapelverarbeitung …", self._a("stapel_dialog"), "Ctrl+B",
+                     "Viele Fotos des Projekts auf einmal bearbeiten", projekt=True)
+
+        m = mb.addMenu("&KI && Lernen")
+        self.akt_lernen = self._aktion(m, "Lernen aktiv", self._lernen_umschalten)
+        self.akt_lernen.setCheckable(True)
+        self.akt_lernen.setChecked(self.lern.aktiv)
+        self._aktion(m, "Lernstatistik anzeigen", self.lernstatistik)
+        m.addSeparator()
+        self._aktion(m, "Lernprofil exportieren …", self.profil_export)
+        self._aktion(m, "Lernprofil importieren …", self.profil_import)
+        self._aktion(m, "Lernprofil zurücksetzen …", self.profil_reset)
+
+        m = mb.addMenu("&Hilfe")
+        self._aktion(m, "Hilfe", lambda: self.hilfe(), "F1")
+        self._aktion(m, "Was ist das?", QWhatsThis.enterWhatsThisMode, "Shift+F1")
+        self._aktion(m, "Projekte", lambda: self.hilfe("projekte"))
+        self._aktion(m, "Kurzanleitung", lambda: zeige_kurzanleitung(self))
+        self._aktion(m, "Tastenkürzel", lambda: self.hilfe("tastenkuerzel"))
+        self._aktion(m, "Fragen & Probleme", lambda: self.hilfe("probleme"))
+        m.addSeparator()
+        self._aktion(m, "Über FotoFeinschliff", self.ueber)
+
+    # ------------------------------------------------------------ Projekte
+    def _hinzufuegen_tab(self, projekt: pj.Projekt) -> ProjektAnsicht:
+        a = ProjektAnsicht(self, projekt)
+        i = self.tabs.addTab(a, a.titel())
+        self.tabs.setCurrentIndex(i)
+        self._menues_an()
+        self._titel_aktualisieren()
+        self._status()
+        return a
+
+    def _offen(self, datei) -> int:
+        for i, a in enumerate(self.ansichten()):
+            if os.path.normcase(a.projekt.datei) == os.path.normcase(datei):
+                return i
+        return -1
+
+    def projekt_neu(self):
+        dlg = NeuesProjektDialog(self, self.qs.value("ordner", ""))
+        if not dlg.exec():
+            return
+        p = dlg.projekt()
+        p.speichern()
+        a = self._hinzufuegen_tab(p)
+        a._gespeichert = a._gesichert = a._stand()
+        self._offene_merken()
+
+    def ordner_als_projekt(self, ordner=None):
+        ordner = ordner or QFileDialog.getExistingDirectory(
+            self, "Ordner mit Fotos als Projekt öffnen", self.qs.value("ordner", ""))
+        if not ordner:
+            return
+        self.qs.setValue("ordner", ordner)
+        p = pj.Projekt.aus_ordner(ordner, pj.eindeutiger_name(
+            os.path.basename(os.path.normpath(ordner)) or "Projekt"))
+        if not p.fotos:
+            QMessageBox.information(self, "Ordner", "In diesem Ordner wurden keine Fotos "
+                                    "gefunden.")
+            return
+        p.speichern()
+        a = self._hinzufuegen_tab(p)
+        a._gespeichert = a._gesichert = a._stand()
+        self._offene_merken()
+
+    def projekt_oeffnen(self):
+        dlg = ProjektOeffnenDialog(self, [a.projekt.datei for a in self.ansichten()])
+        if dlg.exec():
+            for datei in dlg.gewaehlt:
+                self.oeffne_projektdatei(datei)
+
+    def oeffne_projektdatei(self, datei, still=False):
+        i = self._offen(datei)
+        if i >= 0:
+            self.tabs.setCurrentIndex(i)
+            return
+        sicherung = False
+        try:
+            if pj.Projekt(name="x", datei=datei).hat_sicherung():
+                if still:
+                    sicherung = True
+                else:
+                    sicherung = QMessageBox.question(
+                        self, "Wiederherstellen",
+                        "Für dieses Projekt gibt es einen neueren, nicht gespeicherten "
+                        "Stand (z. B. nach einem Absturz).\n\nDiesen Stand "
+                        "wiederherstellen?") == QMessageBox.Yes
+            p = pj.Projekt.laden(datei, sicherung=sicherung)
+        except Exception as e:
+            if not still:
+                QMessageBox.warning(self, "Projekt öffnen", f"Konnte nicht geöffnet "
+                                    f"werden:\n{datei}\n\n{e}")
+            return
+        a = self._hinzufuegen_tab(p)
+        if sicherung:
+            a._gespeichert = ""        # wiederhergestellt = noch nicht gespeichert
+        fehlen = p.fehlende()
+        if fehlen and not still:
+            QMessageBox.information(
+                self, "Fehlende Fotos",
+                f"{len(fehlen)} Foto(s) dieses Projekts wurden nicht gefunden (verschoben, "
+                "umbenannt oder auf einem nicht angeschlossenen Laufwerk). Sie sind in der "
+                "Liste mit ⚠ markiert.")
+        self._offene_merken()
+
+    def projekt_speichern(self):
+        a = self.ansicht()
+        if a:
+            a.speichern()
+            self._titel_aktualisieren()
+            self._status(f"Projekt »{a.projekt.name}« gespeichert.")
+
+    def projekt_schliessen(self, index=None, speichern=True):
+        i = self.tabs.currentIndex() if index is None else index
+        a = self.tabs.widget(i)
+        if not isinstance(a, ProjektAnsicht):
+            return
+        if speichern:
+            try:
+                a.speichern()
+            except Exception as e:
+                if QMessageBox.warning(
+                        self, "Speichern fehlgeschlagen",
+                        f"Das Projekt konnte nicht gespeichert werden:\n{e}\n\n"
+                        "Trotzdem schließen?", QMessageBox.Yes | QMessageBox.No
+                ) != QMessageBox.Yes:
+                    return
+        else:
+            a.projekt.sicherung_verwerfen()
+        self.tabs.removeTab(i)
+        a.deleteLater()
+        self._menues_an()
+        self._offene_merken()
+        self._status()
+
+    def schliessen_ohne_speichern(self):
+        a = self.ansicht()
+        if not a:
+            return
+        if not a.ungespeichert:
+            self.projekt_schliessen(speichern=False)
+            return
+        if QMessageBox.question(
+                self, "Ohne Speichern schließen",
+                f"Projekt »{a.projekt.name}« schließen und alle Änderungen seit dem "
+                "letzten Speichern verwerfen?", QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) == QMessageBox.Yes:
+            self.projekt_schliessen(speichern=False)
+
+    def projekt_umbenennen(self):
+        a = self.ansicht()
+        if not a:
+            return
+        name, ok = QInputDialog.getText(self, "Projekt umbenennen", "Neuer Name:",
+                                        text=a.projekt.name)
+        if ok and name.strip():
+            a.projekt.name = name.strip()
+            self._titel_aktualisieren()
+            self._status()
+
+    def _offene_merken(self):
+        self.qs.setValue("offene_projekte", [a.projekt.datei for a in self.ansichten()])
+        a = self.ansicht()
+        self.qs.setValue("aktives_projekt", a.projekt.datei if a else "")
+
+    def closeEvent(self, e):
+        """Beim Beenden alle offenen Projekte speichern und beim nächsten Start
+        wieder öffnen."""
+        self._offene_merken()
+        for a in self.ansichten():
+            try:
+                a.speichern()
+            except Exception as ex:
+                if QMessageBox.warning(
+                        self, "Speichern fehlgeschlagen",
+                        f"»{a.projekt.name}« konnte nicht gespeichert werden:\n{ex}\n\n"
+                        "Trotzdem beenden?", QMessageBox.Yes | QMessageBox.No
+                ) != QMessageBox.Yes:
+                    e.ignore()
+                    return
+        super().closeEvent(e)
+
+    def _export_opt_speichern(self):
+        o = self.export_opt
+        for k in ("format", "qualitaet", "max_kante", "endung"):
+            self.qs.setValue(k, getattr(o, k))
+        for k in ("originalkopie", "metadaten", "rezept"):
+            self.qs.setValue(k, "true" if getattr(o, k) else "false")
 
     # ------------------------------------------------------------ Lernen
     def _lernen_umschalten(self, an):
@@ -935,16 +1542,28 @@ class Hauptfenster(QMainWindow):
 
 def main(argv=None):
     import sys
-    app = QApplication(argv or sys.argv)
+    argv = argv or sys.argv
+    app = QApplication(argv)
     app.setApplicationName("FotoFeinschliff")
     app.setStyle("Fusion")
+    # Deutsche Beschriftung der Standardknöpfe (Abbrechen, Ja, Nein …)
+    from PySide6.QtCore import QTranslator, QLibraryInfo, QLocale
+    app._uebersetzer = []
+    for name in ("qtbase_de", "qt_de"):
+        t = QTranslator(app)
+        if t.load(name, QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(t)
+            app._uebersetzer.append(t)
+    QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
     from ..core.werkzeuge import ressource
     symbol = ressource("symbol.png")
     if os.path.exists(symbol):
         app.setWindowIcon(QIcon(symbol))
     f = Hauptfenster()
     f.show()
-    args = (argv or sys.argv)[1:]
-    if args and os.path.isdir(args[0]):
-        f.ordner_oeffnen(args[0])
+    for arg in argv[1:]:
+        if os.path.isdir(arg):
+            f.ordner_als_projekt(arg)          # z. B. Rechtsklick auf einen Ordner
+        elif arg.lower().endswith(pj.ENDUNG):
+            f.oeffne_projektdatei(arg)
     return app.exec()
