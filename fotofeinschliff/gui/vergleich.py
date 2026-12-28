@@ -31,8 +31,13 @@ UEBERSCHRIFT = 30                                  # Höhe der Bildüberschrift
 HINWEIS = 24                                       # Streifen für den Bedienhinweis
 
 
+GRIFF = 9          # halbe Größe der Anfasser in Pixeln
+FANG = 12          # Fangbereich für Kanten und Ecken
+
+
 class VergleichsAnsicht(QWidget):
     modus_geaendert = Signal(str)
+    zuschnitt_geaendert = Signal(list)    # [x, y, b, h] relativ, beim Loslassen
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -49,6 +54,13 @@ class VergleichsAnsicht(QWidget):
         self._halten = False              # Maustaste gedrückt = Original
         self._vorhang = 0.5               # Position der Trennlinie (0…1)
         self._ziehen = False
+        # Zuschneide-Werkzeug
+        self._zs_aktiv = False
+        self._zs_bild: QPixmap | None = None
+        self._zs = [0.0, 0.0, 1.0, 1.0]   # Rahmen in Bildpixeln: x, y, b, h
+        self._zs_ratio = None             # Breite/Höhe in Pixeln oder None (frei)
+        self._zs_info = ""
+        self._zs_greifen = None           # (Art, Startpunkt, Startrahmen)
 
     # ------------------------------------------------------------ Schnittstelle
     def sizeHint(self):
@@ -85,6 +97,59 @@ class VergleichsAnsicht(QWidget):
         self._original, self._bearbeitung = original, bearbeitung
         self._bearbeitung_fertig = fertig
         self._text = ""
+        self.update()
+
+    # ------------------------------------------------------------ Zuschneiden
+    @property
+    def zuschnitt_aktiv(self) -> bool:
+        return self._zs_aktiv
+
+    def zuschnitt_starten(self, bild: QPixmap, rahmen, ratio, info=""):
+        """rahmen relativ [x, y, b, h]; ratio = Breite/Höhe in Pixeln oder None."""
+        self._zs_aktiv = True
+        self._zs_bild = bild
+        self._zs_ratio = ratio
+        self._zs_info = info
+        w, h = bild.width(), bild.height()
+        self._zs = [rahmen[0] * w, rahmen[1] * h, rahmen[2] * w, rahmen[3] * h]
+        self.setCursor(Qt.ArrowCursor)
+        self.setFocus()
+        self.update()
+
+    def zuschnitt_bild(self, bild: QPixmap):
+        """Neues (z. B. gedrehtes) Bild, Rahmen bleibt relativ erhalten."""
+        if self._zs_bild is not None and not self._zs_bild.isNull():
+            rel = self.zuschnitt_rahmen()
+            self._zs_bild = bild
+            w, h = bild.width(), bild.height()
+            self._zs = [rel[0] * w, rel[1] * h, rel[2] * w, rel[3] * h]
+        else:
+            self._zs_bild = bild
+        self.update()
+
+    def zuschnitt_setzen(self, rahmen, ratio, info=None):
+        if self._zs_bild is None:
+            return
+        w, h = self._zs_bild.width(), self._zs_bild.height()
+        self._zs = [rahmen[0] * w, rahmen[1] * h, rahmen[2] * w, rahmen[3] * h]
+        self._zs_ratio = ratio
+        if info is not None:
+            self._zs_info = info
+        self.update()
+
+    def zuschnitt_info(self, info: str):
+        self._zs_info = info
+        self.update()
+
+    def zuschnitt_rahmen(self) -> list:
+        w, h = self._zs_bild.width(), self._zs_bild.height()
+        x, y, b, hh = self._zs
+        return [x / w, y / h, b / w, hh / h]
+
+    def zuschnitt_beenden(self):
+        self._zs_aktiv = False
+        self._zs_greifen = None
+        self._cursor()
         self.update()
 
     def zeige_text(self, text: str):
@@ -162,6 +227,9 @@ class VergleichsAnsicht(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), HINTERGRUND)
+        if self._zs_aktiv and self._zs_bild is not None and not self._zs_bild.isNull():
+            self._zeichne_zuschnitt(p)
+            return
         if self._original is None or self._original.isNull():
             p.setPen(QColor("#bbbbbb"))
             p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self._text)
@@ -224,6 +292,142 @@ class VergleichsAnsicht(QWidget):
         else:
             self._hinweis(p, "Maustaste gedrückt halten, um das Original zu sehen")
 
+    def _zs_ziel(self) -> QRectF:
+        return self._einpassen(self._zs_bild,
+                               QRectF(self.rect()).adjusted(24, 44, -24, -24 - HINWEIS))
+
+    def _zs_widget_rect(self) -> QRectF:
+        ziel = self._zs_ziel()
+        s = ziel.width() / self._zs_bild.width()
+        x, y, b, h = self._zs
+        return QRectF(ziel.left() + x * s, ziel.top() + y * s, b * s, h * s)
+
+    def _zeichne_zuschnitt(self, p: QPainter):
+        ziel = self._zs_ziel()
+        p.drawPixmap(ziel, self._zs_bild, QRectF(self._zs_bild.rect()))
+        rr = self._zs_widget_rect()
+        # außerhalb abdunkeln
+        aussen = QPainterPath()
+        aussen.addRect(ziel)
+        innen = QPainterPath()
+        innen.addRect(rr)
+        p.fillPath(aussen.subtracted(innen), QColor(0, 0, 0, 165))
+        # Drittel-Raster
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1))
+        for i in (1, 2):
+            x = rr.left() + rr.width() * i / 3
+            y = rr.top() + rr.height() * i / 3
+            p.drawLine(QPointF(x, rr.top()), QPointF(x, rr.bottom()))
+            p.drawLine(QPointF(rr.left(), y), QPointF(rr.right(), y))
+        p.setPen(QPen(QColor("white"), 1.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(rr)
+        # Anfasser an Ecken und Kanten
+        p.setBrush(QColor("white"))
+        p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+        for pt in self._anfasser(rr).values():
+            p.drawRect(QRectF(pt.x() - GRIFF / 2 - 1, pt.y() - GRIFF / 2 - 1, GRIFF + 2, GRIFF + 2))
+        self._schild(p, "Zuschneiden" + (f"  ·  {self._zs_info}" if self._zs_info else ""),
+                     FARBE_BEARBEITUNG, QPointF(self.width() / 2, 8), "mitte")
+        self._hinweis(p, "Rahmen verschieben oder an Ecken/Kanten ziehen  ·  "
+                         "Enter oder R = fertig  ·  Esc = abbrechen")
+
+    def _anfasser(self, rr: QRectF) -> dict:
+        cx, cy = rr.center().x(), rr.center().y()
+        return {"lo": rr.topLeft(), "ro": rr.topRight(), "lu": rr.bottomLeft(),
+                "ru": rr.bottomRight(), "l": QPointF(rr.left(), cy),
+                "r": QPointF(rr.right(), cy), "o": QPointF(cx, rr.top()),
+                "u": QPointF(cx, rr.bottom())}
+
+    def _zs_treffer(self, pos: QPointF):
+        rr = self._zs_widget_rect()
+        for art, pt in self._anfasser(rr).items():
+            if abs(pos.x() - pt.x()) <= FANG and abs(pos.y() - pt.y()) <= FANG:
+                return art
+        if rr.contains(pos):
+            return "verschieben"
+        return None
+
+    _CURSOR = {"lo": Qt.SizeFDiagCursor, "ru": Qt.SizeFDiagCursor,
+               "ro": Qt.SizeBDiagCursor, "lu": Qt.SizeBDiagCursor,
+               "l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor,
+               "o": Qt.SizeVerCursor, "u": Qt.SizeVerCursor,
+               "verschieben": Qt.SizeAllCursor}
+
+    def _zs_bildpunkt(self, pos: QPointF):
+        ziel = self._zs_ziel()
+        s = ziel.width() / self._zs_bild.width()
+        return (pos.x() - ziel.left()) / s, (pos.y() - ziel.top()) / s
+
+    def _zs_ziehen(self, pos: QPointF):
+        art, (sx, sy), (x0, y0, b0, h0) = self._zs_greifen
+        W, H = self._zs_bild.width(), self._zs_bild.height()
+        px, py = self._zs_bildpunkt(pos)
+        px, py = min(max(px, 0), W), min(max(py, 0), H)
+        r = self._zs_ratio
+        mind = max(16.0, min(W, H) * 0.03)
+        if art == "verschieben":
+            x = min(max(x0 + px - sx, 0), W - b0)
+            y = min(max(y0 + py - sy, 0), H - h0)
+            self._zs = [x, y, b0, h0]
+        elif len(art) == 2:                      # Ecke: Gegenecke bleibt stehen
+            ax = x0 + b0 if art[0] == "l" else x0
+            ay = y0 + h0 if art[1] == "o" else y0
+            b, h = max(abs(px - ax), mind), max(abs(py - ay), mind)
+            if r:
+                if b / h > r:
+                    b = h * r
+                else:
+                    h = b / r
+            richt_x = -1 if art[0] == "l" else 1
+            richt_y = -1 if art[1] == "o" else 1
+            b = min(b, ax if richt_x < 0 else W - ax)
+            h = min(h, ay if richt_y < 0 else H - ay)
+            if r:                                # nach dem Begrenzen erneut angleichen
+                if b / h > r:
+                    b = h * r
+                else:
+                    h = b / r
+            x = ax - b if richt_x < 0 else ax
+            y = ay - h if richt_y < 0 else ay
+            self._zs = [x, y, b, h]
+        else:                                    # Kante
+            x, y, b, h = x0, y0, b0, h0
+            if art in ("l", "r"):
+                if art == "l":
+                    b = max(x0 + b0 - px, mind)
+                    x = x0 + b0 - b
+                else:
+                    b = max(px - x0, mind)
+                if r:
+                    cy = y0 + h0 / 2
+                    h = b / r
+                    hmax = 2 * min(cy, H - cy)
+                    if h > hmax:
+                        h = hmax
+                        b = h * r
+                        if art == "l":
+                            x = x0 + b0 - b
+                    y = cy - h / 2
+            else:
+                if art == "o":
+                    h = max(y0 + h0 - py, mind)
+                    y = y0 + h0 - h
+                else:
+                    h = max(py - y0, mind)
+                if r:
+                    cx = x0 + b0 / 2
+                    b = h * r
+                    bmax = 2 * min(cx, W - cx)
+                    if b > bmax:
+                        b = bmax
+                        h = b / r
+                        if art == "o":
+                            y = y0 + h0 - h
+                    x = cx - b / 2
+            self._zs = [max(0, x), max(0, y), min(b, W), min(h, H)]
+        self.update()
+
     # ------------------------------------------------------------ Maus
     def _cursor(self):
         if self._modus == "vorhang":
@@ -240,6 +444,12 @@ class VergleichsAnsicht(QWidget):
             self.update()
 
     def mousePressEvent(self, e):
+        if self._zs_aktiv:
+            if e.button() == Qt.LeftButton:
+                art = self._zs_treffer(e.position())
+                if art:
+                    self._zs_greifen = (art, self._zs_bildpunkt(e.position()), list(self._zs))
+            return
         if e.button() != Qt.LeftButton or self._original is None:
             return super().mousePressEvent(e)
         if self._modus == "vorhang":
@@ -253,10 +463,22 @@ class VergleichsAnsicht(QWidget):
             self.update()
 
     def mouseMoveEvent(self, e):
+        if self._zs_aktiv:
+            if self._zs_greifen:
+                self._zs_ziehen(e.position())
+            else:
+                art = self._zs_treffer(e.position())
+                self.setCursor(self._CURSOR.get(art, Qt.ArrowCursor))
+            return
         if self._ziehen:
             self._vorhang_setzen(e.position().x())
 
     def mouseReleaseEvent(self, e):
+        if self._zs_aktiv:
+            if self._zs_greifen:
+                self._zs_greifen = None
+                self.zuschnitt_geaendert.emit(self.zuschnitt_rahmen())
+            return
         self._ziehen = False
         if self._halten:
             self._halten = False

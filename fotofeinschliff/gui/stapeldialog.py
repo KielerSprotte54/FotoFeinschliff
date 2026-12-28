@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from ..core import verarbeitung
 from ..core.automatik import STILE
 from ..core.loader import RawOptionen
+from ..core import geometrie
 
 
 class ExportDialog(QDialog):
@@ -175,6 +176,27 @@ class StapelDialog(QDialog):
         self.export = ExportDialog(self, export_opt)
         bl.addWidget(self.export)
         zeile = QHBoxLayout()
+        zeile.addWidget(QLabel("Seitenverhältnis für alle Fotos:"))
+        self.sv = QComboBox()
+        self.sv.addItem("wie je Foto eingestellt", "")
+        for name in geometrie.FORMATE:
+            if name != "Frei":
+                self.sv.addItem(name, name)
+        self.sv.setToolTip("Schneidet alle Fotos auf dieses Format zu, z. B. 16:9 für "
+                           "eine Diaschau am Fernseher. Fotos mit eigenem Zuschnitt "
+                           "behalten dessen Mitte; alle übrigen werden mittig "
+                           "zugeschnitten.")
+        self.sv_ausr = QComboBox()
+        for k, t in geometrie.AUSRICHTUNGEN.items():
+            self.sv_ausr.addItem(t, k)
+        self.sv_ausr.setEnabled(False)
+        self.sv.currentIndexChanged.connect(
+            lambda _: self.sv_ausr.setEnabled(bool(self.sv.currentData())))
+        zeile.addWidget(self.sv)
+        zeile.addWidget(self.sv_ausr)
+        zeile.addStretch()
+        bl.addLayout(zeile)
+        zeile = QHBoxLayout()
         zeile.addWidget(QLabel("Gleichzeitig bearbeiten:"))
         self.parallel = QSpinBox()
         self.parallel.setRange(1, max(1, (os.cpu_count() or 2)))
@@ -226,7 +248,9 @@ class StapelDialog(QDialog):
         a = verarbeitung.Stapelauftrag(
             dateien=dateien, ausgabeordner=self.ziel.text(), modus=modus,
             stil=self.stil.currentText(), export=self.export.optionen(),
-            parallel=self.parallel.value(), raw=RawOptionen())
+            parallel=self.parallel.value(), raw=RawOptionen(),
+            format_erzwingen=self.sv.currentData() or "",
+            ausrichtung_erzwingen=self.sv_ausr.currentData())
         if modus == "projekt":
             for p in dateien:
                 z = self.fotos.get(p)

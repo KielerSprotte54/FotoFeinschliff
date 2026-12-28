@@ -5,7 +5,7 @@ neues Bild zurück. Das Eingangsbild wird nie verändert.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, fields
+from dataclasses import dataclass, asdict
 
 import cv2
 import numpy as np
@@ -34,6 +34,11 @@ class Einstellungen:
     # Effekte
     vignette: float = 0.0       # -100 (dunkel) … +100 (hell)
     schwarzweiss: bool = False
+    # Zuschnitt & Format (siehe geometrie.py)
+    drehung: float = 0.0                 # Gerade richten, Grad
+    zuschnitt_format: str = "Original"   # Seitenverhältnis
+    zuschnitt_ausrichtung: str = "auto"  # auto | quer | hoch
+    zuschnitt: list | None = None        # [x, y, b, h] relativ, None = automatisch
 
     def to_dict(self):
         return asdict(self)
@@ -41,7 +46,10 @@ class Einstellungen:
     @classmethod
     def from_dict(cls, d):
         d = d or {}
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        e = cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        if e.zuschnitt is not None:
+            e.zuschnitt = [float(v) for v in e.zuschnitt]
+        return e
 
     def kopie(self):
         return Einstellungen.from_dict(self.to_dict())
@@ -58,7 +66,8 @@ BEREICHE = {
     "rauschen": (0, 100), "schaerfe": (0, 100),
     "vignette": (-100, 100),
 }
-NUMERISCHE = [f.name for f in fields(Einstellungen) if f.name != "schwarzweiss"]
+# Regler, die gelernt und als Abweichung übertragen werden (ohne Zuschnitt)
+NUMERISCHE = list(BEREICHE)
 
 
 def begrenzen(e: Einstellungen) -> Einstellungen:
@@ -244,9 +253,14 @@ def schwarzweiss(img):
 
 
 # ---------------------------------------------------------------- Gesamt
-def anwenden(img: np.ndarray, e: Einstellungen) -> np.ndarray:
-    """Wendet alle Einstellungen in sinnvoller Reihenfolge an."""
-    out = img.astype(np.float32, copy=True)
+def anwenden(img: np.ndarray, e: Einstellungen, zuschnitt: bool = True) -> np.ndarray:
+    """Wendet alle Einstellungen in sinnvoller Reihenfolge an.
+
+    Zuerst wird gerade gerichtet und zugeschnitten (spart beim Export Rechenzeit),
+    dann folgen die Regler. zuschnitt=False liefert das gedrehte, aber nicht
+    zugeschnittene Bild – für das Zuschneide-Werkzeug."""
+    from . import geometrie
+    out = geometrie.anwenden(img, e, zuschnitt).astype(np.float32, copy=True)
     out = weissabgleich(out, e.temperatur, e.toenung)
     out = belichtung(out, e.belichtung)
     out = entrauschen(np.clip(out, 0, 1), e.rauschen)

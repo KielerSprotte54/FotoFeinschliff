@@ -14,14 +14,14 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from . import analyse
+from . import analyse, geometrie
 from .anpassungen import Einstellungen, anwenden, NUMERISCHE, begrenzen
 from .automatik import auto_einstellungen, stil_anwenden, STILE
 from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.3"
+VERSION = "1.4"
 REZEPT_ENDUNG = ".fotofein.json"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
 AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
@@ -229,6 +229,17 @@ class Stapelauftrag:
     parallel: int = 2
     # Modus "projekt": pfad -> (Einstellungen, RawOptionen, Stil) bearbeiteter Fotos
     einzel: dict = field(default_factory=dict)
+    # Seitenverhältnis für alle Fotos erzwingen ("" = jedes Foto wie eingestellt)
+    format_erzwingen: str = ""
+    ausrichtung_erzwingen: str = "auto"
+
+    def formatiert(self, e: Einstellungen) -> Einstellungen:
+        if not self.format_erzwingen:
+            return e
+        e = e.kopie()
+        e.zuschnitt_format = self.format_erzwingen
+        e.zuschnitt_ausrichtung = self.ausrichtung_erzwingen
+        return e     # geometrie.rahmen() passt einen unpassenden Rahmen mittig an
 
     def raw_fuer(self, pfad: str) -> RawOptionen:
         if self.modus == "projekt" and pfad in self.einzel:
@@ -256,10 +267,10 @@ def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
     bild, info = lade_bild(lesen, raw)
     if a.modus == "projekt" and pfad in a.einzel:
         e, raw, stil = a.einzel[pfad]
-        return [exportiere(pfad, a.ausgabeordner, e, a.export, raw, stil or "Projekt",
+        return [exportiere(pfad, a.ausgabeordner, a.formatiert(e), a.export, raw, stil or "Projekt",
                            bild, info)]
     if a.modus == "einstellungen" and a.einstellungen:
-        return [exportiere(pfad, a.ausgabeordner, a.einstellungen, a.export, a.raw,
+        return [exportiere(pfad, a.ausgabeordner, a.formatiert(a.einstellungen), a.export, a.raw,
                            "Eigene", bild, info)]
     m = analyse.merkmale(bild)
     if a.modus == "relativ" and a.einstellungen and a.referenz:
@@ -268,7 +279,8 @@ def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
             setattr(e, k, getattr(e, k) + getattr(a.einstellungen, k)
                     - getattr(a.referenz, k))
         e.schwarzweiss = a.einstellungen.schwarzweiss
-        return [exportiere(pfad, a.ausgabeordner, begrenzen(e), a.export, a.raw,
+        geometrie.uebertragen(a.einstellungen, e)
+        return [exportiere(pfad, a.ausgabeordner, a.formatiert(begrenzen(e)), a.export, a.raw,
                            "Relativ", bild, info)]
     vs = vorschlaege(m, lernmodell)
     if a.modus == "varianten":
@@ -278,14 +290,14 @@ def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
                                  stilname(v.stil).replace("&", "und").replace(" ", "_"))
             if v.stil.startswith("Für Sie"):
                 unter = os.path.join(a.ausgabeordner, "Varianten", "Fuer_Sie")
-            ziele.append(exportiere(pfad, unter, v.einstellungen,
+            ziele.append(exportiere(pfad, unter, a.formatiert(v.einstellungen),
                                     _ohne_kopie(a.export), a.raw, v.stil, bild, info))
         return ziele
     if a.modus == "stil":
         wahl = next(v for v in vs if v.stil == a.stil)
     else:  # gelernt
         wahl = vs[0]
-    return [exportiere(pfad, a.ausgabeordner, wahl.einstellungen, a.export, a.raw,
+    return [exportiere(pfad, a.ausgabeordner, a.formatiert(wahl.einstellungen), a.export, a.raw,
                        wahl.stil, bild, info)]
 
 

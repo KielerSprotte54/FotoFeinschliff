@@ -55,6 +55,11 @@ def _cli(argv):
     s.add_argument("--keine-kopie", action="store_true",
                    help="Originale nicht zuerst nach 'Originalkopien' kopieren")
     s.add_argument("--rekursiv", action="store_true", help="Unterordner einbeziehen")
+    s.add_argument("--seitenverhaeltnis", default="",
+                   help="Alle Fotos auf ein Seitenverhältnis zuschneiden, z. B. 16:9, "
+                        "3:2, 1:1, 4:3 (mittiger Zuschnitt)")
+    s.add_argument("--ausrichtung", default="auto", choices=["auto", "quer", "hoch"],
+                   help="zu --seitenverhaeltnis: wie das Foto (auto), Quer- oder Hochformat")
     s.add_argument("--parallel", type=int, default=2, help="Fotos gleichzeitig")
     s.add_argument("--raw-wb", default="kamera", choices=["kamera", "auto", "tageslicht"])
     s.add_argument("--raw-lichter", default="mischen",
@@ -168,6 +173,15 @@ def _cli(argv):
                         objektiv_profil=args.objektiv_profil,
                         objektiv_vignette=not args.keine_vignette,
                         objektiv_ca=not args.keine_farbsaeume))
+    if args.seitenverhaeltnis:
+        from .core import geometrie
+        try:
+            auftrag.format_erzwingen = geometrie.format_name(args.seitenverhaeltnis)
+        except ValueError as e:
+            print(e, "– möglich:", ", ".join(n.split(" ")[0] for n in geometrie.FORMATE
+                                             if n not in ("Original", "Frei")))
+            return 2
+        auftrag.ausrichtung_erzwingen = args.ausrichtung
     if args.modus == "einstellungen":
         if not args.rezept:
             print("--modus einstellungen braucht --rezept DATEI")

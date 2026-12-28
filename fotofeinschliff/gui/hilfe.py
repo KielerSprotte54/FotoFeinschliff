@@ -20,6 +20,7 @@ THEMEN = [
     ("oberflaeche", "Die Oberfläche"),
     ("varianten", "Varianten & Stile auswählen"),
     ("regler", "Die Regler im Einzelnen"),
+    ("zuschnitt", "Zuschnitt & Format"),
     ("raw", "RAW-Dateien entwickeln"),
     ("stapel", "Stapelverarbeitung"),
     ("lernen", "KI & Selbstlernen"),
@@ -106,6 +107,15 @@ ERKLAERUNGEN = {
     "ansicht_vorhang": "Ein Bild, links das Original, rechts die Bearbeitung (Umschalt+Y). "
                        "Die Trennlinie lässt sich mit der Maus verschieben; Alt+←/→ "
                        "verschiebt sie schrittweise.",
+    "zuschnitt": "Seitenverhältnis (Ausgabeformat) wählen, Foto zuschneiden und gerade "
+                 "richten. Ein gewähltes Format wirkt sofort mit dem größtmöglichen "
+                 "mittigen Ausschnitt; mit »Zuschneiden …« (R) legen Sie den Ausschnitt "
+                 "selbst fest.",
+    "zuschnitt_format": "Seitenverhältnis des Ergebnisses, z. B. 16:9 für Bildschirm und "
+                        "Fernseher, 3:2 für Fotoabzüge, 1:1 für soziale Medien. »Original« "
+                        "behält das Verhältnis des Fotos, »Frei« erlaubt jeden Ausschnitt.",
+    "drehung": "Dreht das Foto um bis zu ±15°, z. B. für einen schiefen Horizont. Das Bild "
+               "wird dabei so vergrößert, dass keine leeren Ecken entstehen.",
     "vorschau": "Die Vorschau des aktuellen Fotos. Welche Ansicht sie zeigt, wählen Sie "
                 "über die Knöpfe darüber oder das Menü Ansicht. Jedes Bild trägt ein "
                 "Schild »Original« (grau) bzw. »Bearbeitung« (blau).",

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from ..core import analyse, anpassungen, verarbeitung
 from ..core import projekt as pj
+from ..core import geometrie
 from ..core.anpassungen import Einstellungen, BEREICHE
 from ..core.lernen import Lernmodell
 from ..core.loader import (lade_bild, lade_vorschaubild, ist_raw, RawOptionen)
@@ -523,6 +524,7 @@ class ProjektAnsicht(QWidget):
         self.vorschau.zeige_text("Fügen Sie Fotos hinzu: Knopf »+ Fotos« oder »+ Ordner«\n"
                                  "oder Dateien und Ordner hierher ziehen.")
         self.vorschau.modus_geaendert.connect(self.haupt.setze_ansicht)
+        self.vorschau.zuschnitt_geaendert.connect(self._zuschnitt_geaendert)
         self.vorschau.setWhatsThis(ERKLAERUNGEN["vorschau"])
         ml.addWidget(self.vorschau, 1)
         self.ansicht_anzeigen(self.haupt.ansicht_modus)
@@ -586,6 +588,7 @@ class ProjektAnsicht(QWidget):
                 self.chk_sw.toggled.connect(self._regler_geaendert)
                 bl.addWidget(self.chk_sw)
             il.addWidget(box)
+        il.addWidget(self._baue_zuschnitt_gruppe())
         il.addWidget(self._baue_raw_gruppe())
         il.addStretch()
         scroll.setWidget(inhalt)
@@ -736,6 +739,8 @@ class ProjektAnsicht(QWidget):
     def _foto_gewaehlt(self, item, _alt=None):
         if not item:
             return
+        if self.vorschau.zuschnitt_aktiv:       # beim Fotowechsel übernehmen
+            self.zuschnitt_fertig(neu_zeichnen=False)
         z = self.fotos[item.data(Qt.UserRole)]
         self.aktuell = z
         self.projekt.aktuelles = z.pfad
@@ -770,6 +775,7 @@ class ProjektAnsicht(QWidget):
             z.vorschau, z.merkmale, z.vorschlaege = img, m, vs
             self._merke_vorschau(z)
             z.objektiv_text = info.objektiv
+            z.groesse = (info.breite or img.shape[1], info.hoehe or img.shape[0])
             if z is self.aktuell:
                 self.obj_profil.setText(info.objektiv or "–")
             if z.einstellungen is None:
@@ -782,14 +788,21 @@ class ProjektAnsicht(QWidget):
 
     def _zeige_zustand(self, z: FotoZustand):
         self._einstellungen_in_gui(z.einstellungen)
+        self._info_aktualisieren(z)
+        self._varianten_fuellen(z)
+        self._rendern()
+
+    def _info_aktualisieren(self, z):
         sz = analyse.szene(z.merkmale)
         g = len(z.merkmale.get("_gesichter_liste", []))
+        e = z.einstellungen
+        fmt = ""
+        if e is not None and geometrie.hat_geometrie(e):
+            fmt = "  ·  " + self._zuschnitt_text(z)
         self.info.setText(f"{os.path.basename(z.pfad)}"
                           f"{' (RAW)' if ist_raw(z.pfad) else ''}  ·  Szene: {sz}"
                           f"{f'  ·  {g} Gesicht(er)' if g else ''}  ·  Stil: {z.stil}"
-                          f"{'  ·  ✔ übernommen' if z.uebernommen else ''}")
-        self._varianten_fuellen(z)
-        self._rendern()
+                          f"{fmt}{'  ·  ✔ übernommen' if z.uebernommen else ''}")
 
     def _varianten_fuellen(self, z):
         self.varianten.clear()
@@ -804,11 +817,206 @@ class ProjektAnsicht(QWidget):
             it = QListWidgetItem(v.stil + proz)
             it.setData(Qt.UserRole, v)
             self.varianten.addItem(it)
-            self._starte(anpassungen.anwenden, klein, v.einstellungen,
+            ev = v.einstellungen.kopie()
+            if z.einstellungen is not None:      # Varianten im aktuellen Zuschnitt zeigen
+                geometrie.uebertragen(z.einstellungen, ev)
+            self._starte(anpassungen.anwenden, klein, ev,
                          fertig=lambda img, it=it: it.setIcon(QIcon(zu_pixmap(img))))
+
+
+    # ------------------------------------------------------------ Zuschnitt & Format
+    def _baue_zuschnitt_gruppe(self):
+        box = QGroupBox("Zuschnitt && Format")
+        box.setToolTip(ERKLAERUNGEN["zuschnitt"])
+        box.setWhatsThis(ERKLAERUNGEN["zuschnitt"])
+        g = QGridLayout(box)
+        g.addWidget(QLabel("Seitenverhältnis"), 0, 0)
+        self.zs_format = QComboBox()
+        self.zs_format.addItems(list(geometrie.FORMATE))
+        self.zs_format.setToolTip(ERKLAERUNGEN["zuschnitt_format"])
+        self.zs_format.currentTextChanged.connect(self._format_geaendert)
+        g.addWidget(self.zs_format, 0, 1)
+        g.addWidget(QLabel("Ausrichtung"), 1, 0)
+        self.zs_ausrichtung = QComboBox()
+        for k, t in geometrie.AUSRICHTUNGEN.items():
+            self.zs_ausrichtung.addItem(t, k)
+        self.zs_ausrichtung.setToolTip("Hoch- oder Querformat des Rahmens. Taste X tauscht.")
+        self.zs_ausrichtung.currentIndexChanged.connect(self._format_geaendert)
+        g.addWidget(self.zs_ausrichtung, 1, 1)
+        self.zs_drehung = Regler("drehung", "Gerade richten (°)", -15, 15, 10)
+        self.zs_drehung.geaendert.connect(self._drehung_geaendert)
+        g.addWidget(self.zs_drehung, 2, 0, 1, 2)
+        self.zs_knopf = QPushButton("Zuschneiden … (R)")
+        self.zs_knopf.setCheckable(True)
+        self.zs_knopf.setToolTip("Rahmen im Bild einstellen. Enter oder R = fertig, "
+                                 "Esc = abbrechen.")
+        self.zs_knopf.clicked.connect(self.zuschneiden_umschalten)
+        zur = QPushButton("Zurücksetzen")
+        zur.setToolTip("Zuschnitt, Format und Gerade-Richten zurücksetzen")
+        zur.clicked.connect(self.zuschnitt_zuruecksetzen)
+        g.addWidget(self.zs_knopf, 3, 0)
+        g.addWidget(zur, 3, 1)
+        self.zs_info = QLabel("Ergebnis: ganzes Foto")
+        self.zs_info.setStyleSheet("color:#555;")
+        self.zs_info.setWordWrap(True)
+        g.addWidget(self.zs_info, 4, 0, 1, 2)
+        return box
+
+    def _zuschnitt_in_gui(self, e):
+        self.zs_format.blockSignals(True)
+        self.zs_format.setCurrentText(e.zuschnitt_format)
+        self.zs_format.blockSignals(False)
+        self.zs_ausrichtung.blockSignals(True)
+        self.zs_ausrichtung.setCurrentIndex(
+            max(0, self.zs_ausrichtung.findData(e.zuschnitt_ausrichtung)))
+        self.zs_ausrichtung.blockSignals(False)
+        self.zs_drehung.setze(e.drehung)
+        self._zuschnitt_info_zeigen()
+
+    def _zuschnitt_text(self, z) -> str:
+        e = z.einstellungen
+        fmt = e.zuschnitt_format.split(" ")[0]
+        teile = []
+        if fmt != "Original" or e.zuschnitt or e.zuschnitt_ausrichtung != "auto":
+            teile.append(f"Format {fmt}")
+        groesse = getattr(z, "groesse", None)
+        if groesse:
+            b, h = geometrie.ausgabegroesse(e, *groesse)
+            teile.append(f"{b} × {h} px")
+        if abs(e.drehung) > 0.01:
+            teile.append(f"gedreht {e.drehung:+.1f}°")
+        return "  ·  ".join(teile)
+
+    def _zuschnitt_info_zeigen(self):
+        z = self.aktuell
+        if not z or z.einstellungen is None:
+            return
+        if geometrie.hat_geometrie(z.einstellungen):
+            text = self._zuschnitt_text(z)
+        else:
+            gr = getattr(z, "groesse", None)
+            text = "ganzes Foto" + (f"  ·  {gr[0]} × {gr[1]} px" if gr else "")
+        self.zs_info.setText("Ergebnis: " + text)
+        if self.vorschau.zuschnitt_aktiv:
+            self.vorschau.zuschnitt_info(text)
+
+    def _geometrie_geaendert(self, z):
+        z.uebernommen = False
+        if not z.bearbeitet:
+            z.bearbeitet = True
+        self._beschriftung_aktualisieren(z)
+        self._zuschnitt_info_zeigen()
+        if z.merkmale is not None:
+            self._info_aktualisieren(z)
+
+    def _format_geaendert(self, *_):
+        z = self.aktuell
+        if not z or z.einstellungen is None or z.vorschau is None:
+            return
+        e = z.einstellungen
+        e.zuschnitt_format = self.zs_format.currentText()
+        e.zuschnitt_ausrichtung = self.zs_ausrichtung.currentData()
+        h, w = z.vorschau.shape[:2]
+        r = geometrie.verhaeltnis(e, w, h)
+        if self.vorschau.zuschnitt_aktiv:
+            x, y, b, hh = self.vorschau.zuschnitt_rahmen()
+            e.zuschnitt = geometrie.mittiger_rahmen(r, w, h, (x + b / 2, y + hh / 2)) \
+                if r else [x, y, b, hh]
+            self.vorschau.zuschnitt_setzen(e.zuschnitt, r)
+        else:
+            e.zuschnitt = None           # größter mittiger Rahmen
+        self._geometrie_geaendert(z)
+        if not self.vorschau.zuschnitt_aktiv:
+            self.render_timer.start()
+
+    def ausrichtung_tauschen(self):
+        """Taste X: Rahmen zwischen Hoch- und Querformat wechseln."""
+        z = self.aktuell
+        if not z or z.vorschau is None or z.einstellungen is None:
+            return
+        h, w = z.vorschau.shape[:2]
+        r = geometrie.verhaeltnis(z.einstellungen, w, h) or (w / h)
+        neu = "hoch" if r >= 1 else "quer"
+        self.zs_ausrichtung.setCurrentIndex(self.zs_ausrichtung.findData(neu))
+
+    def _drehung_geaendert(self):
+        z = self.aktuell
+        if not z or z.einstellungen is None or z.vorschau is None:
+            return
+        z.einstellungen.drehung = self.zs_drehung.wert_lesen()
+        self._geometrie_geaendert(z)
+        self.render_timer.start()
+
+    def zuschneiden_umschalten(self):
+        if self.vorschau.zuschnitt_aktiv:
+            self.zuschnitt_fertig()
+        else:
+            self.zuschnitt_starten()
+
+    def zuschnitt_starten(self):
+        z = self.aktuell
+        if not z or z.vorschau is None or z.einstellungen is None:
+            self.zs_knopf.setChecked(False)
+            return
+        e = z.einstellungen
+        self._zs_vorher = e.kopie()
+        h, w = z.vorschau.shape[:2]
+        r = geometrie.verhaeltnis(e, w, h)
+        rahmen = geometrie.rahmen(e, w, h)
+        start = zu_pixmap(geometrie.anwenden(z.vorschau, e, zuschnitt=False))
+        self.vorschau.zuschnitt_starten(start, rahmen, r, self._zuschnitt_text(z))
+        self.zs_knopf.setChecked(True)
+        self._rendern()                   # bearbeitetes, unbeschnittenes Bild nachladen
+
+    def _zuschnitt_geaendert(self, rahmen):
+        z = self.aktuell
+        if not z or z.einstellungen is None:
+            return
+        z.einstellungen.zuschnitt = rahmen
+        self._geometrie_geaendert(z)
+
+    def zuschnitt_fertig(self, neu_zeichnen=True):
+        z = self.aktuell
+        if not self.vorschau.zuschnitt_aktiv:
+            return
+        if z and z.einstellungen is not None:
+            rahmen = self.vorschau.zuschnitt_rahmen()
+            voll = all(abs(a - b) < 1e-3 for a, b in zip(rahmen, (0, 0, 1, 1)))
+            z.einstellungen.zuschnitt = None if voll else rahmen
+            self._geometrie_geaendert(z)
+        self.vorschau.zuschnitt_beenden()
+        self.zs_knopf.setChecked(False)
+        if neu_zeichnen and z:
+            z._gerendert = None
+            self._rendern()
+
+    def zuschnitt_abbrechen(self):
+        z = self.aktuell
+        if not self.vorschau.zuschnitt_aktiv:
+            return
+        if z and getattr(self, "_zs_vorher", None) is not None:
+            geometrie.uebertragen(self._zs_vorher, z.einstellungen)
+            self._zuschnitt_in_gui(z.einstellungen)
+            if z.merkmale is not None:
+                self._info_aktualisieren(z)
+        self.vorschau.zuschnitt_beenden()
+        self.zs_knopf.setChecked(False)
+        self._rendern()
+
+    def zuschnitt_zuruecksetzen(self):
+        z = self.aktuell
+        if not z or z.einstellungen is None:
+            return
+        geometrie.uebertragen(Einstellungen(), z.einstellungen)
+        self._zuschnitt_in_gui(z.einstellungen)
+        if self.vorschau.zuschnitt_aktiv:
+            self.vorschau.zuschnitt_setzen([0, 0, 1, 1], None)
+        self._geometrie_geaendert(z)
+        self._rendern()
 
     # ------------------------------------------------------------ Regler <-> GUI
     def _einstellungen_in_gui(self, e: Einstellungen):
+        self._zuschnitt_in_gui(e)
         for k, r in self.regler.items():
             r.setze(getattr(e, k))
         self.chk_sw.blockSignals(True)
@@ -820,6 +1028,8 @@ class ProjektAnsicht(QWidget):
         for k, r in self.regler.items():
             setattr(e, k, r.wert_lesen())
         e.schwarzweiss = self.chk_sw.isChecked()
+        if self.aktuell and self.aktuell.einstellungen:   # Zuschnitt bleibt erhalten
+            geometrie.uebertragen(self.aktuell.einstellungen, e)
         return e
 
     def _raw_in_gui(self, o: RawOptionen):
@@ -879,6 +1089,15 @@ class ProjektAnsicht(QWidget):
         self._render_nr += 1
         nr = self._render_nr
         e = z.einstellungen.kopie()
+        if self.vorschau.zuschnitt_aktiv:
+            # Zuschneide-Werkzeug: gedrehtes, aber nicht beschnittenes Bild zeigen
+            def fertig_zs(img):
+                if nr == self._render_nr and z is self.aktuell and \
+                        self.vorschau.zuschnitt_aktiv:
+                    self.vorschau.zuschnitt_bild(zu_pixmap(img))
+            self._starte(lambda: anpassungen.anwenden(z.vorschau, e, zuschnitt=False),
+                         fertig=fertig_zs)
+            return
 
         def fertig(img):
             if nr == self._render_nr and z is self.aktuell:
@@ -890,10 +1109,14 @@ class ProjektAnsicht(QWidget):
         z = self.aktuell
         if not z or z.vorschau is None:
             return
-        # Original nur einmal je Vorschaubild umwandeln
+        # Original im selben Ausschnitt zeigen; nur bei Änderungen neu umwandeln
+        e = z.einstellungen
+        schluessel = (e.drehung, e.zuschnitt_format, e.zuschnitt_ausrichtung,
+                      tuple(e.zuschnitt or ())) if e else ()
         cache = getattr(z, "_pm_original", None)
-        if cache is None or cache[0] is not z.vorschau:
-            z._pm_original = (z.vorschau, zu_pixmap(z.vorschau))
+        if cache is None or cache[0] is not z.vorschau or cache[2] != schluessel:
+            orig = geometrie.anwenden(z.vorschau, e) if e else z.vorschau
+            z._pm_original = (z.vorschau, zu_pixmap(orig), schluessel)
         nach = getattr(z, "_gerendert", None)
         fertig = nach is not None
         self.vorschau.setze_bilder(z._pm_original[1],
@@ -914,7 +1137,10 @@ class ProjektAnsicht(QWidget):
         if not z:
             return
         v: verarbeitung.Vorschlag = item.data(Qt.UserRole)
+        alt = z.einstellungen
         z.einstellungen = v.einstellungen.kopie()
+        if alt is not None:                       # Zuschnitt bleibt beim Stilwechsel
+            geometrie.uebertragen(alt, z.einstellungen)
         z.vorschlag_basis = v.einstellungen.kopie()
         z.stil = v.stil
         z.uebernommen = False
@@ -932,7 +1158,10 @@ class ProjektAnsicht(QWidget):
         z = self.aktuell
         if z and z.vorschlaege:
             nat = next(v for v in z.vorschlaege if v.stil == "Natürlich")
+            alt = z.einstellungen
             z.einstellungen = nat.einstellungen.kopie()
+            if alt is not None:
+                geometrie.uebertragen(alt, z.einstellungen)
             z.vorschlag_basis = nat.einstellungen.kopie()
             z.stil = "Natürlich"
             self._zeige_zustand(z)
@@ -940,7 +1169,10 @@ class ProjektAnsicht(QWidget):
     def zuruecksetzen(self):
         z = self.aktuell
         if z and z.vorschau is not None:
+            alt = z.einstellungen
             z.einstellungen = Einstellungen()
+            if alt is not None:          # »Alles auf 0« betrifft nur die Regler
+                geometrie.uebertragen(alt, z.einstellungen)
             self._einstellungen_in_gui(z.einstellungen)
             self._rendern()
 
@@ -948,6 +1180,9 @@ class ProjektAnsicht(QWidget):
         """Bestätigt das Ergebnis, lernt daraus und springt zum nächsten Foto."""
         z = self.aktuell
         if not z or z.merkmale is None:
+            return
+        if self.vorschau.zuschnitt_aktiv:      # Enter beendet zuerst das Zuschneiden
+            self.zuschnitt_fertig()
             return
         self.lern.merken(z.merkmale, z.vorschlag_basis or z.einstellungen,
                          z.einstellungen, verarbeitung.stilname(z.stil))
@@ -1281,6 +1516,15 @@ class Hauptfenster(QMainWindow):
                      projekt=True)
         self._aktion(m, "Einstellungen auf ausgewählte Fotos übertragen",
                      self._a("auf_auswahl"), projekt=True)
+        m.addSeparator()
+        self._aktion(m, "Zuschneiden ein/aus", self._a("zuschneiden_umschalten"), "R",
+                     projekt=True)
+        self._aktion(m, "Zuschneiden abbrechen", self._a("zuschnitt_abbrechen"), "Esc",
+                     projekt=True)
+        self._aktion(m, "Hoch-/Querformat tauschen", self._a("ausrichtung_tauschen"), "X",
+                     projekt=True)
+        self._aktion(m, "Zuschnitt zurücksetzen", self._a("zuschnitt_zuruecksetzen"),
+                     projekt=True)
         m.addSeparator()
         self._aktion(m, "Übernehmen & lernen", self._a("uebernehmen"), "Return",
                      projekt=True)
