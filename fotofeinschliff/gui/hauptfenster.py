@@ -528,9 +528,10 @@ class ProjektAnsicht(QWidget):
         self.vorschau.setWhatsThis(ERKLAERUNGEN["vorschau"])
         ml.addWidget(self.vorschau, 1)
         self.ansicht_anzeigen(self.haupt.ansicht_modus)
-        lbl = QLabel("<b>Varianten</b> – klicken zum Auswählen, Enter zum "
-                     "Übernehmen. Die Prozentzahl zeigt, wie wahrscheinlich Sie "
-                     "diesen Stil laut Lernprofil wählen.")
+        lbl = QLabel("<b>Varianten</b> – klicken zum Auswählen, Enter zum Übernehmen. "
+                     "Die gewählte Variante ist blau umrandet. Die Prozentzahl zeigt, wie "
+                     "wahrscheinlich Sie diesen Stil laut Lernprofil wählen; ★ markiert "
+                     "Ihren Lieblingsstil für diese Szene.")
         lbl.setWordWrap(True)
         ml.addWidget(lbl)
         self.varianten = QListWidget()
@@ -542,6 +543,10 @@ class ProjektAnsicht(QWidget):
         self.varianten.setWordWrap(True)
         self.varianten.setFixedHeight(210)
         self.varianten.setMovement(QListWidget.Static)
+        self.varianten.setStyleSheet(
+            "QListWidget::item{border:3px solid transparent;border-radius:6px;padding:2px;}"
+            "QListWidget::item:selected,QListWidget::item:selected:!active{"
+            "border:3px solid #1e6ec8;background:rgba(30,110,200,40);color:palette(text);}")
         self.varianten.itemClicked.connect(self._variante_gewaehlt)
         self.varianten.setWhatsThis(ERKLAERUNGEN["varianten"])
         ml.addWidget(self.varianten)
@@ -812,16 +817,35 @@ class ProjektAnsicht(QWidget):
         import cv2
         klein = cv2.resize(klein, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
         for v in z.vorschlaege:
-            proz = f"  {v.wahrscheinlichkeit * 100:.0f} %" \
-                if v.wahrscheinlichkeit and not v.stil.startswith("Für Sie") else ""
-            it = QListWidgetItem(v.stil + proz)
+            proz = f"  {v.wahrscheinlichkeit * 100:.0f} %" if v.wahrscheinlichkeit else ""
+            it = QListWidgetItem(("★ " if v.empfohlen else "") + v.stil + proz)
             it.setData(Qt.UserRole, v)
+            if v.empfohlen:
+                it.setToolTip("★ Ihr Lieblingsstil für diese Szene laut Lernprofil")
             self.varianten.addItem(it)
             ev = v.einstellungen.kopie()
             if z.einstellungen is not None:      # Varianten im aktuellen Zuschnitt zeigen
                 geometrie.uebertragen(z.einstellungen, ev)
             self._starte(anpassungen.anwenden, klein, ev,
                          fertig=lambda img, it=it: it.setIcon(QIcon(zu_pixmap(img))))
+        self._variante_markieren(z)
+
+    def _variante_markieren(self, z):
+        """Hebt die Variante hervor, auf der die aktuelle Bearbeitung beruht."""
+        aktiv = verarbeitung.stilname(z.stil or "")
+        self.varianten.blockSignals(True)
+        self.varianten.clearSelection()
+        for i in range(self.varianten.count()):
+            it = self.varianten.item(i)
+            gewaehlt = it.data(Qt.UserRole).stil == aktiv
+            f = it.font()
+            f.setBold(gewaehlt)
+            it.setFont(f)
+            it.setSelected(gewaehlt)
+            if gewaehlt:
+                self.varianten.setCurrentItem(it)
+                self.varianten.scrollToItem(it)
+        self.varianten.blockSignals(False)
 
 
     # ------------------------------------------------------------ Zuschnitt & Format
@@ -1531,7 +1555,7 @@ class Hauptfenster(QMainWindow):
         self._aktion(m, "Nächstes Foto", self._a("_blaettern", 1), "Right", projekt=True)
         self._aktion(m, "Vorheriges Foto", self._a("_blaettern", -1), "Left",
                      projekt=True)
-        for i in range(1, 7):
+        for i in range(1, 6):
             self._aktion(m, f"Variante {i} wählen", self._a("_variante_nr", i - 1),
                          str(i), projekt=True)
         m.addSeparator()
@@ -1828,11 +1852,31 @@ class Hauptfenster(QMainWindow):
     def ueber(self):
         QMessageBox.about(self, "Über FotoFeinschliff", f"""
             <h3>{verarbeitung.PROGRAMM} {verarbeitung.VERSION}</h3>
+            <p>Autor: <b>{verarbeitung.AUTOR}</b></p>
             <p>Stapelfähige, selbstlernende Fotoverbesserung für JPG und RAW.
             Arbeitet ausschließlich mit Kopien – Ihre Originale bleiben unberührt.</p>
             <p>Verwendete freie Bausteine: Qt/PySide6 (LGPL), LibRaw/rawpy (LGPL/MIT),
             OpenCV (Apache 2.0), NumPy (BSD), Pillow (HPND), Lensfun (LGPL), ExifRead (BSD), ExifTool (Artistic/GPL),
             YuNet-Gesichtserkennung aus dem OpenCV Model Zoo (MIT).</p>""")
+
+
+class RadSperre(QObject):
+    """Verhindert versehentliches Verstellen von Auswahllisten und Zahlenfeldern
+    mit dem Mausrad. Das Rad scrollt stattdessen den umgebenden Bereich weiter;
+    Schieberegler bleiben mit dem Rad bedienbar."""
+
+    def eventFilter(self, obj, ereignis):
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QComboBox, QAbstractSpinBox, QScrollArea
+        if ereignis.type() == QEvent.Wheel and isinstance(obj, (QComboBox,
+                                                                QAbstractSpinBox)):
+            w = obj.parentWidget()
+            while w is not None and not isinstance(w, QScrollArea):
+                w = w.parentWidget()
+            if w is not None:            # umgebende Reglerspalte weiterscrollen
+                QApplication.sendEvent(w.verticalScrollBar(), ereignis)
+            return True
+        return False
 
 
 def main(argv=None):
@@ -1841,6 +1885,8 @@ def main(argv=None):
     app = QApplication(argv)
     app.setApplicationName("FotoFeinschliff")
     app.setStyle("Fusion")
+    app._radsperre = RadSperre(app)
+    app.installEventFilter(app._radsperre)
     # Deutsche Beschriftung der Standardknöpfe (Abbrechen, Ja, Nein …)
     from PySide6.QtCore import QTranslator, QLibraryInfo, QLocale
     app._uebersetzer = []

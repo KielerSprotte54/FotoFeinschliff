@@ -66,7 +66,8 @@ def _versionsinfo():
                     OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('040704B0', [
-      StringStruct('CompanyName', 'FotoFeinschliff'),
+      StringStruct('CompanyName', 'Michael Fischer'),
+      StringStruct('LegalCopyright', '(c) Michael Fischer'),
       StringStruct('FileDescription', 'FotoFeinschliff - selbstlernende Fotoverbesserung'),
       StringStruct('FileVersion', '{v}'),
       StringStruct('InternalName', 'FotoFeinschliff'),
@@ -107,4 +108,5 @@ if IST_MAC:
     app = BUNDLE(ordner, name="FotoFeinschliff.app", icon=symbol,
                  bundle_identifier="de.fotofeinschliff.app",
                  info_plist={"CFBundleShortVersionString": VERSION,
+                             "NSHumanReadableCopyright": "© Michael Fischer",
                              "NSHighResolutionCapable": True})

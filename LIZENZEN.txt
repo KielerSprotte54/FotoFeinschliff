@@ -12,4 +12,5 @@ FotoFeinschliff verwendet ausschließlich freie Bausteine:
   aus dem OpenCV Model Zoo ........ MIT        https://github.com/opencv/opencv_zoo
 - optional: ExifTool (Phil Harvey) Perl Artistic License / GPL
 
+FotoFeinschliff – Autor: Michael Fischer.
 Der Programmcode von FotoFeinschliff selbst darf frei verwendet und verändert werden.

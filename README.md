@@ -59,4 +59,4 @@ Alternativ richten die Startdateien im Ordner `entwicklung/` alles automatisch e
     tests/                     automatische Tests
     entwicklung/               Startdateien für den Betrieb mit Python
 
-Lizenzen der verwendeten freien Bausteine: siehe `LIZENZEN.txt`.
+Autor: Michael Fischer · Lizenzen der verwendeten freien Bausteine: siehe `LIZENZEN.txt`.

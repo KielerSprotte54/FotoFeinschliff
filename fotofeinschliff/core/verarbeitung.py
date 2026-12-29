@@ -21,7 +21,8 @@ from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.4"
+VERSION = "1.5"
+AUTOR = "Michael Fischer"
 REZEPT_ENDUNG = ".fotofein.json"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
 AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
@@ -33,12 +34,15 @@ class Vorschlag:
     stil: str
     einstellungen: Einstellungen
     wahrscheinlichkeit: float = 0.0
+    empfohlen: bool = False       # Lieblingsstil laut Lernprofil (steht vorn)
 
 
 def vorschlaege(m: dict, lernmodell=None) -> list[Vorschlag]:
     """Erzeugt die Auswahl an Ergebnis-Varianten für ein Foto.
 
-    Die erste Variante ist "Für Sie" (gelernt), sofern genug gelernt wurde.
+    Alle Varianten enthalten bereits die gelernten Feinkorrekturen. Ist genug
+    gelernt, stehen sie nach Wahrscheinlichkeit sortiert; die erste ist dann als
+    empfohlen markiert (Ihr Lieblingsstil für diese Szene).
     """
     basis = auto_einstellungen(m)
     sz = analyse.szene(m)
@@ -51,14 +55,12 @@ def vorschlaege(m: dict, lernmodell=None) -> list[Vorschlag]:
         liste.append(Vorschlag(stil, e, rang.get(stil, 0.0)))
     if lernmodell and lernmodell.anzahl >= lernmodell.MIN_BEISPIELE:
         liste.sort(key=lambda v: -v.wahrscheinlichkeit)
-        bester = liste[0]
-        liste.insert(0, Vorschlag(f"Für Sie ({bester.stil})",
-                                  bester.einstellungen.kopie(), 1.0))
+        liste[0].empfohlen = True
     return liste
 
 
 def stilname(v: str) -> str:
-    """'Für Sie (Lebendig)' -> 'Lebendig'."""
+    """'Für Sie (Lebendig)' -> 'Lebendig' (Bezeichnung älterer Versionen)."""
     if v.startswith("Für Sie (") and v.endswith(")"):
         return v[9:-1]
     return v
@@ -288,8 +290,6 @@ def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
         for v in vs:
             unter = os.path.join(a.ausgabeordner, "Varianten",
                                  stilname(v.stil).replace("&", "und").replace(" ", "_"))
-            if v.stil.startswith("Für Sie"):
-                unter = os.path.join(a.ausgabeordner, "Varianten", "Fuer_Sie")
             ziele.append(exportiere(pfad, unter, a.formatiert(v.einstellungen),
                                     _ohne_kopie(a.export), a.raw, v.stil, bild, info))
         return ziele
