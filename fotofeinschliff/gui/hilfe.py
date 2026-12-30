@@ -22,11 +22,9 @@ THEMEN = [
     ("regler", "Die Regler im Einzelnen"),
     ("zuschnitt", "Zuschnitt & Format"),
     ("raw", "RAW-Dateien entwickeln"),
-    ("stapel", "Stapelverarbeitung"),
+    ("stapel", "Fotos exportieren"),
     ("lernen", "KI & Selbstlernen"),
     ("sicherheit", "Originale schützen (nicht-destruktiv)"),
-    ("export", "Export, Formate & Rezepte"),
-    ("kommandozeile", "Kommandozeile"),
     ("tastenkuerzel", "Tastenkürzel"),
     ("probleme", "Fragen & Probleme"),
 ]
@@ -97,8 +95,6 @@ ERKLAERUNGEN = {
                  "wählen direkt. Die gewählte Variante ist blau umrandet und fett "
                  "beschriftet, ★ markiert Ihren Lieblingsstil.",
     "vorher": "Zeigt das unbearbeitete Foto (Taste B).",
-    "ansicht_bearbeitung": "Zeigt nur das bearbeitete Foto (Taste E). Maustaste im Bild "
-                           "gedrückt halten zeigt kurz das Original.",
     "ansicht_nebeneinander": "Original und Bearbeitung nebeneinander, beide mit "
                              "Überschrift (Taste Y). Bei breiten Fotos in einem schmalen "
                              "Fenster stehen sie übereinander.",
@@ -209,7 +205,7 @@ Dramatisch, Weich &amp; warm, Schwarzweiß). Klicken Sie die schönste an.</li>
 <li>Bei Bedarf mit den <b>Reglern</b> rechts verfeinern.</li>
 <li><b>Enter</b> = Übernehmen &amp; lernen. Das Programm merkt sich Ihre Vorlieben
 und sortiert ab 5 Fotos die Varianten nach Ihrem Geschmack (★ = Lieblingsstil).</li>
-<li>Mit <b>Stapel → Stapelverarbeitung</b> (Strg+B) exportieren Sie das ganze Projekt.</li>
+<li>Mit <b>Export → Fotos exportieren</b> (Strg+E) speichern Sie die Ergebnisse als JPEG.</li>
 </ol>
 <p>Mehrere Projekte können gleichzeitig offen sein (Registerkarten). Beim Schließen wird
 der Bearbeitungsstand automatisch gespeichert. <b>F1</b> öffnet jederzeit die Hilfe,

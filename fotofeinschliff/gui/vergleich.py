@@ -18,7 +18,6 @@ from PySide6.QtGui import QPainter, QColor, QFont, QPen, QPixmap, QPainterPath, 
 from PySide6.QtWidgets import QWidget, QSizePolicy
 
 MODI = {
-    "bearbeitung": "Bearbeitung",
     "nebeneinander": "Nebeneinander",
     "umschalten": "Umschalten",
     "vorhang": "Vorhang",
@@ -45,7 +44,7 @@ class VergleichsAnsicht(QWidget):
         self.setMinimumSize(400, 300)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.ClickFocus)
-        self._modus = "bearbeitung"
+        self._modus = "umschalten"
         self._original: QPixmap | None = None
         self._bearbeitung: QPixmap | None = None
         self._bearbeitung_fertig = False
@@ -71,6 +70,8 @@ class VergleichsAnsicht(QWidget):
         return self._modus
 
     def setze_modus(self, modus: str):
+        if modus == "bearbeitung":      # frühere Ansicht »Nur Bearbeitung«
+            modus = "umschalten"
         if modus not in MODI:
             return
         if modus != self._modus:

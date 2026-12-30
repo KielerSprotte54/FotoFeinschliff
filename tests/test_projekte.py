@@ -66,19 +66,24 @@ def test_stapel_modus_projekt(umgebung):
     tmp, pfade = umgebung
     aus = str(tmp / "aus")
     a = verarbeitung.Stapelauftrag(dateien=pfade, ausgabeordner=aus, modus="projekt",
-                                   parallel=2)
+                                   parallel=1)
     a.einzel[pfade[0]] = (Einstellungen(belichtung=1.2, schwarzweiss=True),
                           RawOptionen(), "Schwarzweiß")
     erg, fehler = verarbeitung.stapel(a)
     assert not fehler and len(erg) == 3
     namen = sorted(os.path.basename(e) for e in erg)
     assert namen == ["x_bearbeitet.jpg", "x_bearbeitet_2.jpg", "y_bearbeitet.jpg"]
-    import json
-    rezepte = {json.load(open(os.path.splitext(e)[0] + ".fotofein.json"))["original"]:
-               json.load(open(os.path.splitext(e)[0] + ".fotofein.json")) for e in erg}
-    assert rezepte[os.path.abspath(pfade[0])]["einstellungen"]["schwarzweiss"] is True
-    assert rezepte[os.path.abspath(pfade[1])]["einstellungen"]["schwarzweiss"] is False
-    # Ausgabe in einen der Quellordner wird verweigert
-    with pytest.raises(ValueError):
-        verarbeitung.stapel(verarbeitung.Stapelauftrag(dateien=pfade,
-                                                       ausgabeordner=str(tmp / "b")))
+    from PIL import Image
+
+    def grau(datei):
+        b = np.asarray(Image.open(datei).convert("RGB"), np.int16)
+        return int(np.abs(b[..., 0] - b[..., 2]).max()) <= 2
+    nach_name = {os.path.basename(e): e for e in erg}
+    assert grau(nach_name["x_bearbeitet.jpg"])          # pfade[0]: Schwarzweiß
+    assert not grau(nach_name["x_bearbeitet_2.jpg"])    # pfade[1]: Automatik
+    # Ausgabe in einen der Quellordner ist erlaubt; nichts wird überschrieben
+    vorher = {p: open(p, "rb").read() for p in pfade}
+    erg2, fehler2 = verarbeitung.stapel(verarbeitung.Stapelauftrag(
+        dateien=pfade, ausgabeordner=str(tmp / "b")))
+    assert not fehler2 and len(erg2) == 3
+    assert all(open(p, "rb").read() == v for p, v in vorher.items())

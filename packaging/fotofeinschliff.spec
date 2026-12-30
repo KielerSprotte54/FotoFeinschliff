@@ -1,9 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller-Bauplan für FotoFeinschliff.
 
-Erzeugt einen Programmordner mit zwei Programmen:
-  FotoFeinschliff(.exe)      – Oberfläche, ohne Konsolenfenster
-  fotofeinschliff-cli(.exe)  – Kommandozeile (Stapel, Analyse, Lernprofil)
+Erzeugt einen Programmordner mit FotoFeinschliff(.exe) – ohne Konsolenfenster.
 
 Aufruf (im Hauptordner des Repositorys):
   pyinstaller --noconfirm packaging/fotofeinschliff.spec
@@ -91,17 +89,13 @@ def analyse(skript):
 
 
 a_gui = analyse("start_gui.py")
-a_cli = analyse("start_cli.py")
 
 exe_gui = EXE(PYZ(a_gui.pure), a_gui.scripts, [], exclude_binaries=True,
               name="FotoFeinschliff", console=False, icon=symbol,
               version=_versionsinfo() if os.name == "nt" else None,
               upx=False)
-exe_cli = EXE(PYZ(a_cli.pure), a_cli.scripts, [], exclude_binaries=True,
-              name="fotofeinschliff-cli", console=True, icon=symbol, upx=False)
 
 ordner = COLLECT(exe_gui, a_gui.binaries, a_gui.datas,
-                 exe_cli, a_cli.binaries, a_cli.datas,
                  name="FotoFeinschliff", upx=False)
 
 if IST_MAC:

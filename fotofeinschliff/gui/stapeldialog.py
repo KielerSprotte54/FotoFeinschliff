@@ -1,13 +1,13 @@
-"""Dialoge für Export und Stapelverarbeitung."""
+"""Dialog »Fotos exportieren« (Stapelverarbeitung)."""
 from __future__ import annotations
 
 import os
 import threading
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QDialog, QFormLayout, QComboBox, QSpinBox, QCheckBox, QLineEdit,
-    QDialogButtonBox, QVBoxLayout, QLabel, QProgressBar, QPushButton,
+    QVBoxLayout, QLabel, QProgressBar, QPushButton,
     QRadioButton, QButtonGroup, QGroupBox, QHBoxLayout, QPlainTextEdit,
     QFileDialog, QMessageBox,
 )
@@ -19,60 +19,35 @@ from ..core import geometrie
 
 
 class ExportDialog(QDialog):
-    def __init__(self, eltern, opt: verarbeitung.Exportoptionen, einzel=False):
+    """Exporteinstellungen. Fest vorgegeben: JPEG, Originalgröße, Metadaten und
+    Arbeit auf Originalkopien – einstellbar sind nur Qualität und Namenszusatz."""
+
+    def __init__(self, eltern, opt: verarbeitung.Exportoptionen):
         super().__init__(eltern)
         self.setWindowTitle("Exportoptionen")
-        self.setWhatsThis("Legt Dateiformat, Qualität und Sicherheitsoptionen "
-                          "für die gespeicherten Ergebnisse fest.")
         f = QFormLayout(self)
-        self.fmt = QComboBox()
-        self.fmt.addItem("JPEG (8 Bit, klein)", "jpg")
-        self.fmt.addItem("TIFF (16 Bit, verlustfrei)", "tif")
-        self.fmt.addItem("PNG (16 Bit, verlustfrei)", "png")
-        self.fmt.setCurrentIndex(max(0, self.fmt.findData(opt.format)))
+        f.setContentsMargins(0, 0, 0, 0)
+        f.addRow("Format:", QLabel("JPEG in Originalgröße, mit Metadaten (EXIF)"))
         self.q = QSpinBox()
         self.q.setRange(50, 100)
         self.q.setValue(opt.qualitaet)
         self.q.setToolTip("JPEG-Qualität. 90–95 ist sehr gut; 100 erzeugt große Dateien.")
-        self.kante = QSpinBox()
-        self.kante.setRange(0, 20000)
-        self.kante.setSingleStep(500)
-        self.kante.setValue(opt.max_kante)
-        self.kante.setSpecialValueText("Originalgröße")
-        self.kante.setToolTip("Längste Bildkante in Pixeln (z. B. 2048 für Web/Mail).")
         self.endung = QLineEdit(opt.endung)
         self.endung.setToolTip("Wird an den Dateinamen angehängt, z. B. "
                                "IMG_0001_bearbeitet.jpg")
         self.kopie = QCheckBox("Originale zuerst in »Originalkopien« kopieren und "
                                "nur mit der Kopie arbeiten")
-        self.kopie.setChecked(opt.originalkopie)
-        self.kopie.setToolTip("Empfohlen. Das Original wird nur einmal gelesen; alle "
-                              "Arbeitsschritte laufen auf der Kopie im Ausgabeordner.")
-        self.meta = QCheckBox("Metadaten (EXIF) übernehmen")
-        self.meta.setChecked(opt.metadaten)
-        self.rez = QCheckBox("Rezept (.fotofein.json) speichern")
-        self.rez.setChecked(opt.rezept)
-        self.rez.setToolTip("Speichert alle Einstellungen neben dem Ergebnis, damit "
-                            "Sie es später exakt wiederholen oder anpassen können.")
-        f.addRow("Format:", self.fmt)
+        self.kopie.setChecked(True)
+        self.kopie.setEnabled(False)
+        self.kopie.setToolTip("Immer eingeschaltet: Ihre Originale werden nur einmal "
+                              "gelesen und nie verändert.")
         f.addRow("JPEG-Qualität:", self.q)
-        f.addRow("Größe begrenzen:", self.kante)
         f.addRow("Namenszusatz:", self.endung)
         f.addRow(self.kopie)
-        f.addRow(self.meta)
-        f.addRow(self.rez)
-        if einzel:
-            bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-            bb.accepted.connect(self.accept)
-            bb.rejected.connect(self.reject)
-            f.addRow(bb)
 
     def optionen(self) -> verarbeitung.Exportoptionen:
         return verarbeitung.Exportoptionen(
-            format=self.fmt.currentData(), qualitaet=self.q.value(),
-            max_kante=self.kante.value(), endung=self.endung.text() or "_bearbeitet",
-            originalkopie=self.kopie.isChecked(), metadaten=self.meta.isChecked(),
-            rezept=self.rez.isChecked())
+            qualitaet=self.q.value(), endung=self.endung.text() or "_bearbeitet")
 
 
 class _StapelThread(QThread):
@@ -99,7 +74,7 @@ class StapelDialog(QDialog):
     def __init__(self, eltern, alle, ausgewaehlt, ausgabe, export_opt, lern, aktuell,
                  fotos=None):
         super().__init__(eltern)
-        self.setWindowTitle("Stapelverarbeitung")
+        self.setWindowTitle("Fotos exportieren")
         self.resize(640, 640)
         self.alle, self.ausgewaehlt, self.lern, self.aktuell = \
             alle, ausgewaehlt, lern, aktuell
@@ -129,14 +104,6 @@ class StapelDialog(QDialog):
                        "erkannte Szene und Ihre gelernten Feinkorrekturen.",
             "stil": "Alle Fotos erhalten die Automatik-Korrektur plus den unten "
                     "gewählten Stil (und gelernte Feinkorrekturen).",
-            "einstellungen": "Die Reglerwerte des aktuell geöffneten Fotos werden "
-                             "1:1 auf alle Fotos übertragen (gut für Serien mit "
-                             "gleichem Licht).",
-            "relativ": "Ihre Änderungen am aktuellen Foto (gegenüber dessen "
-                       "Automatik) werden auf die Automatik jedes anderen Fotos "
-                       "aufgerechnet. Ideal für Serien mit wechselndem Licht.",
-            "varianten": "Für jedes Foto werden alle Stil-Varianten in Unterordner "
-                         "exportiert. So können Sie später in Ruhe auswählen.",
         }
         for i, (k, t) in enumerate(verarbeitung.MODI.items()):
             r = QRadioButton(t)
@@ -146,8 +113,6 @@ class StapelDialog(QDialog):
             bl.addWidget(r)
             if k == "projekt":
                 r.setChecked(True)
-            if k in ("einstellungen", "relativ") and not (aktuell and aktuell.einstellungen):
-                r.setEnabled(False)
         zeile = QHBoxLayout()
         zeile.addWidget(QLabel("Stil:"))
         self.stil = QComboBox()
@@ -196,16 +161,6 @@ class StapelDialog(QDialog):
         zeile.addWidget(self.sv_ausr)
         zeile.addStretch()
         bl.addLayout(zeile)
-        zeile = QHBoxLayout()
-        zeile.addWidget(QLabel("Gleichzeitig bearbeiten:"))
-        self.parallel = QSpinBox()
-        self.parallel.setRange(1, max(1, (os.cpu_count() or 2)))
-        self.parallel.setValue(min(2, self.parallel.maximum()))
-        self.parallel.setToolTip("Mehr = schneller, braucht aber mehr Arbeitsspeicher "
-                                 "(bei RAW ca. 1 GB je Foto).")
-        zeile.addWidget(self.parallel)
-        zeile.addStretch()
-        bl.addLayout(zeile)
         lay.addWidget(box)
 
         self.balken = QProgressBar()
@@ -242,13 +197,13 @@ class StapelDialog(QDialog):
     def _start(self):
         dateien = self._dateien()
         if not dateien:
-            QMessageBox.information(self, "Stapel", "Keine Fotos ausgewählt.")
+            QMessageBox.information(self, "Export", "Keine Fotos ausgewählt.")
             return
         modus = self.modus.checkedButton().property("modus")
         a = verarbeitung.Stapelauftrag(
             dateien=dateien, ausgabeordner=self.ziel.text(), modus=modus,
             stil=self.stil.currentText(), export=self.export.optionen(),
-            parallel=self.parallel.value(), raw=RawOptionen(),
+            raw=RawOptionen(),
             format_erzwingen=self.sv.currentData() or "",
             ausrichtung_erzwingen=self.sv_ausr.currentData())
         if modus == "projekt":
@@ -257,21 +212,15 @@ class StapelDialog(QDialog):
                 if z and (z.bearbeitet or z.uebernommen) and z.einstellungen:
                     a.einzel[p] = (z.einstellungen.kopie(), z.raw_opt,
                                    verarbeitung.stilname(z.stil) if z.stil else "")
-        if modus in ("einstellungen", "relativ"):
-            a.einstellungen = self.aktuell.einstellungen.kopie()
-            a.referenz = next((v.einstellungen for v in self.aktuell.vorschlaege
-                               if v.stil == "Natürlich"), None)
-            a.raw = self.aktuell.raw_opt
-        try:
-            verarbeitung.pruefe_ausgabeordner(os.path.dirname(dateien[0]),
-                                              a.ausgabeordner)
-        except ValueError as e:
-            QMessageBox.warning(self, "Ausgabeordner", str(e))
+        if not a.ausgabeordner.strip():
+            QMessageBox.information(self, "Export", "Bitte einen Ausgabeordner wählen.")
             return
         self.balken.setRange(0, len(dateien))
         self.balken.setValue(0)
+        anzahl = verarbeitung.sinnvolle_parallelitaet(dateien)
         self.log.appendPlainText(f"Starte: {len(dateien)} Fotos – "
-                                 f"{verarbeitung.MODI[modus]}")
+                                 f"{verarbeitung.MODI[modus]} "
+                                 f"({anzahl} gleichzeitig)")
         self.start.setEnabled(False)
         self.abbruch.setText("Abbrechen")
         eltern = self.parent()

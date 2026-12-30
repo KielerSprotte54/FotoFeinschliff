@@ -145,12 +145,8 @@ class NeuesProjektDialog(QDialog):
         self._hinzu(pfade_aus_drop(e.mimeData().urls(), self))
 
     def _ok(self):
-        aus = os.path.abspath(self.ausgabe.text().strip())
-        quellen = {os.path.normcase(os.path.dirname(p)) for p in self.pfade}
-        if os.path.normcase(aus) in quellen:
-            QMessageBox.warning(self, "Ausgabeordner",
-                                "Der Ausgabeordner ist zugleich ein Ordner mit "
-                                "Originalen. Bitte einen eigenen Ordner wählen.")
+        if not self.ausgabe.text().strip():
+            QMessageBox.warning(self, "Ausgabeordner", "Bitte einen Ausgabeordner wählen.")
             return
         if not self.name.text().strip():
             QMessageBox.warning(self, "Name", "Bitte einen Projektnamen eingeben.")

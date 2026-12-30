@@ -43,7 +43,6 @@ Source: "..\dist\FotoFeinschliff\*"; DestDir: "{app}"; Flags: ignoreversion recu
 
 [Icons]
 Name: "{group}\FotoFeinschliff"; Filename: "{app}\FotoFeinschliff.exe"
-Name: "{group}\FotoFeinschliff – Kommandozeile"; Filename: "{cmd}"; Parameters: "/k ""{app}\fotofeinschliff-cli.exe"" --hilfe"; WorkingDir: "{userdocs}"
 Name: "{group}\FotoFeinschliff deinstallieren"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\FotoFeinschliff"; Filename: "{app}\FotoFeinschliff.exe"; Tasks: desktop
 

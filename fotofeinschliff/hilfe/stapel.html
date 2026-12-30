@@ -2,8 +2,10 @@
 h1{color:#1a4f7a}h2{color:#1a4f7a;margin-top:18px}
 td,th{padding:4px 8px;border-bottom:1px solid #ddd;vertical-align:top}
 th{background:#eef3f8;text-align:left}.tipp{background:#fff7d6;padding:6px}
-code{background:#f0f0f0}</style></head><body><h1>Stapelverarbeitung</h1>
-<p>Öffnen mit <i>Stapel → Stapelverarbeitung …</i> (Strg+B).</p>
+code{background:#f0f0f0}</style></head><body><h1>Fotos exportieren</h1>
+<p>Öffnen mit <i>Export → Fotos exportieren …</i> (Strg+E). Exportiert werden einzelne,
+ausgewählte oder alle Fotos des Projekts. Für ein einzelnes Foto wählen Sie es in der
+Fotoliste aus und nehmen »Nur ausgewählte Fotos«.</p>
 <h2>1. Welche Fotos?</h2>
 <ul><li>Alle Fotos im Projekt (fehlende Dateien werden übersprungen)</li><li>Nur ausgewählte Fotos (Mehrfachauswahl in der Liste)</li>
 <li>Nur noch nicht übernommene Fotos (ohne ✔)</li></ul>
@@ -12,30 +14,38 @@ code{background:#f0f0f0}</style></head><body><h1>Stapelverarbeitung</h1>
 <tr><th>Modus</th><th>Beschreibung</th></tr>
 <tr><td>Projektstand je Foto (Standard)</td><td>Fotos, die Sie bearbeitet oder übernommen
 haben, werden genau mit ihren Einstellungen exportiert, auch mit ihren eigenen
-RAW-Einstellungen. Alle übrigen erhalten Automatik + Gelerntes.</td></tr>
+RAW-Einstellungen und ihrem Zuschnitt. Alle übrigen erhalten Automatik + Gelerntes.</td></tr>
 <tr><td>Automatik + Gelerntes</td><td>Jedes Foto wird analysiert und erhält Ihren
 bevorzugten Stil für die erkannte Szene sowie Ihre gelernten Feinkorrekturen. Ohne
 Lernprofil entspricht das »Natürlich«.</td></tr>
 <tr><td>Fester Stil</td><td>Alle Fotos erhalten die Automatik plus den gewählten
 Stil.</td></tr>
-<tr><td>Gleiche Einstellungen</td><td>Die Reglerwerte des gerade geöffneten Fotos
-gehen 1:1 auf alle Fotos über. Ideal für Serien unter gleichem Licht.</td></tr>
-<tr><td>Als Abweichung zur Automatik</td><td>Ihre Änderungen gegenüber der Automatik
-des aktuellen Fotos werden auf die Automatik jedes anderen Fotos aufgerechnet. Ideal
-für Serien mit wechselndem Licht, wenn Ihnen ein bestimmter »Dreh« gefällt.</td></tr>
-<tr><td>Alle Varianten exportieren</td><td>Für jedes Foto werden alle Varianten in
-Unterordner (<code>Varianten/Natürlich</code>, <code>Varianten/Lebendig</code> …, jeweils mit Ihren gelernten Feinkorrekturen)
-gespeichert. So treffen Sie die Auswahl später in Ihrem Bildbetrachter.</td></tr>
 </table>
 <h2>3. Ausgabe</h2>
-<p><b>Seitenverhältnis für alle Fotos</b>: Steht hier ein Format, zum Beispiel 16:9, werden alle
-Fotos darauf zugeschnitten (siehe <a href="zuschnitt">Zuschnitt &amp; Format</a>). Fotos mit
-eigenem Zuschnitt behalten dessen Bildmitte, alle anderen werden mittig zugeschnitten.
-Daneben wählen Sie die Ausrichtung: wie das Foto, Quer- oder Hochformat.</p>
-<p>Ordner, Format, Qualität, Größe, Namenszusatz und Sicherheitsoptionen (siehe
-<a href="export">Export</a>). »Gleichzeitig bearbeiten« legt fest, wie viele Fotos
-parallel gerechnet werden. Mehr ist schneller, braucht aber mehr Arbeitsspeicher
-(bei RAW etwa 1 GB je Foto).</p>
+<table>
+<tr><th>Einstellung</th><th>Bedeutung</th></tr>
+<tr><td>Ordner</td><td>Beliebiger Ordner, vorgeschlagen wird der Ausgabeordner des
+Projekts. Auch der Ordner der Originale ist erlaubt: Ergebnisse sind immer neue Dateien,
+Originale werden nie überschrieben.</td></tr>
+<tr><td>Format</td><td>Immer <b>JPEG in Originalgröße</b>, mit den Metadaten (EXIF:
+Kamera, Datum, GPS …) des Originals.</td></tr>
+<tr><td>JPEG-Qualität</td><td>50–100, empfohlen 90–95. Ab 90 ohne
+Farbunterabtastung.</td></tr>
+<tr><td>Namenszusatz</td><td>Wird an den Dateinamen angehängt, z. B.
+<code>IMG_0001_bearbeitet.jpg</code>. Existiert der Name schon, wird eine Nummer
+angehängt.</td></tr>
+<tr><td>Originalkopien</td><td>Immer eingeschaltet: Jedes Original wird zuerst in den
+Unterordner <code>Originalkopien</code> kopiert; gerechnet wird nur mit der Kopie (siehe
+<a href="sicherheit">Originale schützen</a>).</td></tr>
+<tr><td>Seitenverhältnis für alle Fotos</td><td>Steht hier ein Format, zum Beispiel
+16:9, werden alle Fotos darauf zugeschnitten (siehe <a href="zuschnitt">Zuschnitt &amp;
+Format</a>). Fotos mit eigenem Zuschnitt behalten dessen Bildmitte, alle anderen werden
+mittig zugeschnitten. Daneben wählen Sie die Ausrichtung: wie das Foto, Quer- oder
+Hochformat.</td></tr>
+</table>
+<p>Wie viele Fotos gleichzeitig gerechnet werden, wählt das Programm selbst – passend zu
+Prozessor, Arbeitsspeicher und Anteil der RAW-Fotos (höchstens 6). Die Zahl steht zu
+Beginn im Fortschrittsfenster.</p>
 <p>Während der Verarbeitung zeigt ein Fortschrittsbalken den Stand. <i>Abbrechen</i>
 stoppt nach den gerade laufenden Fotos. Im Ausgabeordner entsteht eine Datei
 <code>Protokoll.txt</code> mit allen Ergebnissen und eventuellen Fehlern.</p></body></html>

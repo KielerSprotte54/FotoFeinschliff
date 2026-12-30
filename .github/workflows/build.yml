@@ -43,7 +43,7 @@ jobs:
       - name: Selbsttest
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m fotofeinschliff selbsttest
+        run: python -m fotofeinschliff --selbsttest
 
   version:
     name: Version bestimmen
@@ -110,17 +110,13 @@ jobs:
       - name: Programm bauen (PyInstaller)
         run: pyinstaller --noconfirm packaging/fotofeinschliff.spec
 
-      - name: Selbsttest der fertigen exe
-        run: '& .\dist\FotoFeinschliff\fotofeinschliff-cli.exe selbsttest'
-
-      - name: Stapel-Test der fertigen exe
+      - name: Selbsttest der fertigen exe (inkl. Test-Export)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force testfotos | Out-Null
-          python -c "import numpy as np; from PIL import Image; Image.fromarray((np.random.default_rng(1).random((400,600,3))*255).astype('uint8')).save('testfotos/test.jpg')"
-          & .\dist\FotoFeinschliff\fotofeinschliff-cli.exe stapel testfotos testausgabe --modus varianten
-          if ($LASTEXITCODE -ne 0) { throw "Stapel-Test fehlgeschlagen" }
-          if (-not (Test-Path testausgabe\Protokoll.txt)) { throw "Kein Ergebnis" }
+          $p = Start-Process -FilePath .\dist\FotoFeinschliff\FotoFeinschliff.exe `
+                -ArgumentList "--selbsttest", "selbsttest.txt" -Wait -PassThru
+          Get-Content selbsttest.txt
+          if ($p.ExitCode -ne 0) { throw "Selbsttest fehlgeschlagen" }
 
       - name: Portable ZIP erstellen
         shell: pwsh
@@ -161,7 +157,9 @@ jobs:
       - name: Programm bauen (PyInstaller)
         run: pyinstaller --noconfirm packaging/fotofeinschliff.spec
       - name: Selbsttest
-        run: dist/FotoFeinschliff/fotofeinschliff-cli selbsttest
+        run: |
+          dist/FotoFeinschliff/FotoFeinschliff --selbsttest selbsttest.txt; code=$?
+          cat selbsttest.txt; exit $code
       - name: App verpacken
         run: |
           mkdir -p dist/installer

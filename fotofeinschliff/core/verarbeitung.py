@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import datetime as _dt
-import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -14,16 +12,15 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from . import analyse, geometrie
-from .anpassungen import Einstellungen, anwenden, NUMERISCHE, begrenzen
+from . import analyse
+from .anpassungen import Einstellungen, anwenden
 from .automatik import auto_einstellungen, stil_anwenden, STILE
 from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.5"
+VERSION = "1.6"
 AUTOR = "Michael Fischer"
-REZEPT_ENDUNG = ".fotofein.json"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
 AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
 
@@ -69,13 +66,19 @@ def stilname(v: str) -> str:
 # --------------------------------------------------------------- Ausgabe
 @dataclass
 class Exportoptionen:
-    format: str = "jpg"            # jpg | tif | png
-    qualitaet: int = 92            # nur JPEG
-    max_kante: int = 0             # 0 = Originalgröße
+    """Exportiert wird immer als JPEG in Originalgröße, mit Metadaten und auf
+    Arbeitskopien der Originale (Ordner »Originalkopien«)."""
+    format: str = "jpg"            # fest: JPEG
+    qualitaet: int = 92            # JPEG-Qualität 50–100
+    max_kante: int = 0             # fest: 0 = Originalgröße
     endung: str = "_bearbeitet"
-    originalkopie: bool = True     # Original zuerst in Arbeitsordner kopieren
-    metadaten: bool = True
-    rezept: bool = True            # Einstellungen als JSON daneben
+    originalkopie: bool = True     # fest: Original zuerst kopieren
+    metadaten: bool = True         # fest: EXIF übernehmen
+
+    @classmethod
+    def from_dict(cls, d):
+        d = d or {}
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 
 def _sicherer_zielpfad(quelle: str, ausgabeordner: str, endung: str,
@@ -92,13 +95,6 @@ def _sicherer_zielpfad(quelle: str, ausgabeordner: str, endung: str,
             i += 1
         open(ziel, "xb").close()   # Namen sofort reservieren (nie überschreiben)
     return ziel
-
-
-def pruefe_ausgabeordner(eingabe: str, ausgabe: str):
-    """Verhindert, dass Ergebnisse unbemerkt zwischen den Originalen landen."""
-    if os.path.abspath(eingabe) == os.path.abspath(ausgabe):
-        raise ValueError("Der Ausgabeordner darf nicht der Ordner der Originale "
-                         "sein. Bitte einen eigenen Ordner wählen.")
 
 
 def originalkopie_anlegen(quelle: str, ausgabeordner: str) -> str:
@@ -121,13 +117,6 @@ def _originalkopie(quelle: str, ausgabeordner: str) -> str:
     shutil.copy2(quelle, ziel)  # liest das Original nur, schreibt eine Kopie
     return ziel
 
-
-def _dateihash(pfad: str) -> str:
-    h = hashlib.sha256()
-    with open(pfad, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _schreibe(img: np.ndarray, ziel: str, opt: Exportoptionen, exif: bytes | None):
@@ -171,7 +160,6 @@ def exportiere(quelle: str, ausgabeordner: str, e: Einstellungen,
                bild=None, info=None) -> str:
     """Bearbeitet EIN Foto und speichert das Ergebnis als neue Datei."""
     opt = opt or Exportoptionen()
-    pruefe_ausgabeordner(os.path.dirname(os.path.abspath(quelle)), ausgabeordner)
     arbeitsdatei = originalkopie_anlegen(quelle, ausgabeordner) \
         if opt.originalkopie else quelle
     if bild is None:
@@ -181,30 +169,7 @@ def exportiere(quelle: str, ausgabeordner: str, e: Einstellungen,
     _schreibe(ergebnis, ziel, opt, info.exif if info else None)
     if opt.metadaten and (ist_raw(quelle) or opt.format != "jpg"):
         _metadaten_mit_exiftool(arbeitsdatei, ziel)
-    if opt.rezept:
-        rezept = {
-            "programm": f"{PROGRAMM} {VERSION}",
-            "erstellt": _dt.datetime.now().isoformat(timespec="seconds"),
-            "original": os.path.abspath(quelle),
-            "arbeitskopie": os.path.abspath(arbeitsdatei),
-            "original_sha256": _dateihash(arbeitsdatei),
-            "stil": stil,
-            "einstellungen": e.to_dict(),
-            "raw_optionen": (raw_opt or RawOptionen()).to_dict()
-            if ist_raw(quelle) else None,
-            "export": opt.__dict__,
-        }
-        with open(os.path.splitext(ziel)[0] + REZEPT_ENDUNG, "w",
-                  encoding="utf-8") as f:
-            json.dump(rezept, f, indent=2, ensure_ascii=False)
     return ziel
-
-
-def rezept_laden(pfad: str):
-    with open(pfad, encoding="utf-8") as f:
-        d = json.load(f)
-    return (Einstellungen.from_dict(d.get("einstellungen")),
-            RawOptionen.from_dict(d.get("raw_optionen")), d)
 
 
 # --------------------------------------------------------------- Stapel
@@ -212,9 +177,6 @@ MODI = {
     "projekt": "Projektstand je Foto (bearbeitete wie eingestellt, übrige automatisch)",
     "gelernt": "Automatik + Gelerntes (bevorzugter Stil je Szene)",
     "stil": "Fester Stil für alle Fotos",
-    "einstellungen": "Gleiche Einstellungen für alle Fotos",
-    "relativ": "Einstellungen als Abweichung zur Automatik",
-    "varianten": "Alle Varianten exportieren (zum späteren Auswählen)",
 }
 
 
@@ -224,11 +186,9 @@ class Stapelauftrag:
     ausgabeordner: str
     modus: str = "gelernt"
     stil: str = "Natürlich"
-    einstellungen: Einstellungen | None = None
-    referenz: Einstellungen | None = None   # Automatik des Referenzfotos (relativ)
     export: Exportoptionen = field(default_factory=Exportoptionen)
     raw: RawOptionen = field(default_factory=RawOptionen)
-    parallel: int = 2
+    parallel: int = 0          # 0 = automatisch passend zu Rechner und Fotos
     # Modus "projekt": pfad -> (Einstellungen, RawOptionen, Stil) bearbeiteter Fotos
     einzel: dict = field(default_factory=dict)
     # Seitenverhältnis für alle Fotos erzwingen ("" = jedes Foto wie eingestellt)
@@ -269,52 +229,59 @@ def _ein_foto(pfad: str, a: Stapelauftrag, lernmodell):
     bild, info = lade_bild(lesen, raw)
     if a.modus == "projekt" and pfad in a.einzel:
         e, raw, stil = a.einzel[pfad]
-        return [exportiere(pfad, a.ausgabeordner, a.formatiert(e), a.export, raw, stil or "Projekt",
-                           bild, info)]
-    if a.modus == "einstellungen" and a.einstellungen:
-        return [exportiere(pfad, a.ausgabeordner, a.formatiert(a.einstellungen), a.export, a.raw,
-                           "Eigene", bild, info)]
+        return [exportiere(pfad, a.ausgabeordner, a.formatiert(e), a.export, raw,
+                           stil or "Projekt", bild, info)]
     m = analyse.merkmale(bild)
-    if a.modus == "relativ" and a.einstellungen and a.referenz:
-        e = auto_einstellungen(m)
-        for k in NUMERISCHE:
-            setattr(e, k, getattr(e, k) + getattr(a.einstellungen, k)
-                    - getattr(a.referenz, k))
-        e.schwarzweiss = a.einstellungen.schwarzweiss
-        geometrie.uebertragen(a.einstellungen, e)
-        return [exportiere(pfad, a.ausgabeordner, a.formatiert(begrenzen(e)), a.export, a.raw,
-                           "Relativ", bild, info)]
     vs = vorschlaege(m, lernmodell)
-    if a.modus == "varianten":
-        ziele = []
-        for v in vs:
-            unter = os.path.join(a.ausgabeordner, "Varianten",
-                                 stilname(v.stil).replace("&", "und").replace(" ", "_"))
-            ziele.append(exportiere(pfad, unter, a.formatiert(v.einstellungen),
-                                    _ohne_kopie(a.export), a.raw, v.stil, bild, info))
-        return ziele
     if a.modus == "stil":
         wahl = next(v for v in vs if v.stil == a.stil)
-    else:  # gelernt
+    else:  # gelernt bzw. unbearbeitete Fotos im Modus "projekt"
         wahl = vs[0]
-    return [exportiere(pfad, a.ausgabeordner, a.formatiert(wahl.einstellungen), a.export, a.raw,
-                       wahl.stil, bild, info)]
+    return [exportiere(pfad, a.ausgabeordner, a.formatiert(wahl.einstellungen), a.export,
+                       a.raw, wahl.stil, bild, info)]
 
 
-def _ohne_kopie(opt: Exportoptionen) -> Exportoptionen:
-    o = Exportoptionen(**opt.__dict__)
-    o.originalkopie = False
-    return o
+def arbeitsspeicher_gb() -> float:
+    """Installierter Arbeitsspeicher in GB (ohne Zusatzpakete; Notwert 8 GB)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong),
+                            ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong),
+                            ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong),
+                            ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            st = _Status()
+            st.dwLength = ctypes.sizeof(_Status)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+            return st.ullTotalPhys / 1024 ** 3
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3
+    except Exception:
+        return 8.0
+
+
+def sinnvolle_parallelitaet(dateien) -> int:
+    """Wie viele Fotos gleichzeitig bearbeitet werden.
+
+    Begrenzt durch die Prozessorkerne (einer bleibt für die Oberfläche frei) und
+    durch den Arbeitsspeicher: Höchstens die Hälfte wird verplant, je RAW-Foto
+    etwa 1,5 GB, je JPG etwa 0,8 GB (24-Megapixel-Fotos in voller Genauigkeit)."""
+    kerne = os.cpu_count() or 2
+    raw_anteil = sum(1 for p in dateien if ist_raw(p)) / max(1, len(dateien))
+    je_foto = 0.8 + 0.7 * raw_anteil
+    nach_speicher = int(arbeitsspeicher_gb() * 0.5 / je_foto)
+    return max(1, min(kerne - 1, nach_speicher, 6, len(dateien) or 1))
+
 
 
 def stapel(a: Stapelauftrag, lernmodell=None, fortschritt=None,
            abbrechen=lambda: False):
     """Verarbeitet viele Fotos. fortschritt(i, n, datei, fehler|None)."""
-    for ordner in {os.path.dirname(os.path.abspath(p)) for p in a.dateien}:
-        pruefe_ausgabeordner(ordner, a.ausgabeordner)   # nie in einen Originalordner
-    if a.modus == "varianten" and a.export.originalkopie:
-        for p in a.dateien:
-            originalkopie_anlegen(p, a.ausgabeordner)
     n = len(a.dateien)
     ergebnisse, fehler = [], []
     fertig = 0
@@ -327,7 +294,8 @@ def stapel(a: Stapelauftrag, lernmodell=None, fortschritt=None,
         except Exception as ex:  # pragma: no cover
             return p, None, str(ex)
 
-    with ThreadPoolExecutor(max_workers=max(1, a.parallel)) as pool:
+    anzahl = a.parallel or sinnvolle_parallelitaet(a.dateien)
+    with ThreadPoolExecutor(max_workers=anzahl) as pool:
         for p, erg, err in pool.map(job, a.dateien):
             fertig += 1
             if err:

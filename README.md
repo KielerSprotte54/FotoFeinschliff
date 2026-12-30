@@ -19,11 +19,8 @@ Das Programm ist nicht kostenpflichtig signiert. Beim ersten Start zeigt Windows
 eventuell „Der Computer wurde durch Windows geschützt“ → **Weitere Informationen →
 Trotzdem ausführen**. Unter macOS: Rechtsklick auf die App → **Öffnen**.
 
-Im Programmordner liegen zwei Programme:
-
-- `FotoFeinschliff.exe` – die Oberfläche
-- `fotofeinschliff-cli.exe` – Kommandozeile, z. B. `fotofeinschliff-cli stapel EIN AUS`,
-  `fotofeinschliff-cli selbsttest`, `fotofeinschliff-cli --hilfe`
+Alles wird in der Oberfläche bedient; eine Kommandozeile ist nicht nötig. Den
+Selbsttest gibt es unter **Hilfe → Selbsttest**.
 
 ## Neue Version veröffentlichen
 

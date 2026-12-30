@@ -82,9 +82,25 @@ def test_export_ist_nicht_destruktiv(tmp_path):
     assert quelle.read_bytes() == vorher
     assert z1 != z2 and os.path.exists(z1) and os.path.exists(z2)
     assert (aus / "Originalkopien" / "foto.jpg").exists()
-    assert os.path.exists(os.path.splitext(z1)[0] + verarbeitung.REZEPT_ENDUNG)
-    with pytest.raises(ValueError):
-        verarbeitung.exportiere(str(quelle), str(ein), anpassungen.Einstellungen())
+    assert not list(aus.glob("*.json"))              # keine Rezeptdateien mehr
+    with Image.open(z1) as im, Image.open(quelle) as orig:
+        assert im.format == "JPEG" and im.size == orig.size      # immer Originalgröße
+    # Ausgabe in den Ordner der Originale ist erlaubt – das Original bleibt unberührt
+    z3 = verarbeitung.exportiere(str(quelle), str(ein), anpassungen.Einstellungen())
+    assert os.path.dirname(z3) == str(ein) and quelle.read_bytes() == vorher
+
+
+def test_parallelitaet_automatisch(monkeypatch):
+    monkeypatch.setattr(verarbeitung.os, "cpu_count", lambda: 16)
+    monkeypatch.setattr(verarbeitung, "arbeitsspeicher_gb", lambda: 32)
+    assert verarbeitung.sinnvolle_parallelitaet(["a.jpg"] * 50) == 6
+    assert verarbeitung.sinnvolle_parallelitaet(["a.nef"] * 50) == 6
+    assert verarbeitung.sinnvolle_parallelitaet(["a.jpg"] * 2) == 2
+    monkeypatch.setattr(verarbeitung, "arbeitsspeicher_gb", lambda: 8)
+    assert verarbeitung.sinnvolle_parallelitaet(["a.jpg"] * 50) == 5
+    assert verarbeitung.sinnvolle_parallelitaet(["a.nef"] * 50) == 2
+    monkeypatch.setattr(verarbeitung.os, "cpu_count", lambda: 1)
+    assert verarbeitung.sinnvolle_parallelitaet(["a.jpg"] * 50) == 1
 
 
 # ------------------------------------------------------------ Objektivkorrektur

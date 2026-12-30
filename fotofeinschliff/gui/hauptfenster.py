@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QListWidget, QListWidgetItem,
     QSplitter, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QSlider,
     QScrollArea, QGroupBox, QComboBox, QCheckBox, QFileDialog, QMessageBox,
-    QProgressDialog, QWhatsThis, QAbstractItemView, QToolButton,
+    QWhatsThis, QAbstractItemView, QToolButton,
     QTabWidget, QStackedWidget, QInputDialog, QMenu,
 )
 
@@ -25,7 +25,7 @@ from ..core.anpassungen import Einstellungen, BEREICHE
 from ..core.lernen import Lernmodell
 from ..core.loader import (lade_bild, lade_vorschaubild, ist_raw, RawOptionen)
 from .hilfe import HilfeDialog, ERKLAERUNGEN, zeige_kurzanleitung
-from .stapeldialog import StapelDialog, ExportDialog
+from .stapeldialog import StapelDialog
 from .vergleich import VergleichsAnsicht, MODI as ANSICHTEN
 from .projektdialoge import (NeuesProjektDialog, ProjektOeffnenDialog, fotos_waehlen,
                              ordner_waehlen, pfade_aus_drop)
@@ -325,12 +325,6 @@ class ProjektAnsicht(QWidget):
 
     def fotos_hinzufuegen(self, pfade) -> int:
         neu = self.projekt.hinzufuegen(pfade)
-        quellen = {os.path.normcase(os.path.dirname(p)) for p in neu}
-        if os.path.normcase(os.path.abspath(self.projekt.ausgabeordner)) in quellen:
-            QMessageBox.warning(self, "Ausgabeordner",
-                                "Einige Fotos liegen im Ausgabeordner dieses Projekts. "
-                                "Bitte für das Projekt einen anderen Ausgabeordner "
-                                "festlegen (Projekt → Ausgabeordner festlegen).")
         for p in neu:
             self._foto_eintragen(FotoZustand(p))
         self._zaehler()
@@ -433,12 +427,6 @@ class ProjektAnsicht(QWidget):
                                              self.projekt.ausgabeordner)
         if not d:
             return
-        if os.path.normcase(os.path.abspath(d)) in {os.path.normcase(q)
-                                                    for q in self.projekt.quellordner()}:
-            QMessageBox.warning(self, "Ausgabeordner",
-                                "Dieser Ordner enthält Originale des Projekts. Bitte "
-                                "einen eigenen Ausgabeordner wählen.")
-            return
         self.projekt.ausgabeordner = d
         self._status()
         self.haupt._titel_aktualisieren()
@@ -498,7 +486,6 @@ class ProjektAnsicht(QWidget):
         self.ansicht_knoepfe = QButtonGroup(self)
         self.ansicht_knoepfe.setExclusive(True)
         for modus, (text, kurz) in {
-                "bearbeitung": ("Bearbeitung", "E"),
                 "nebeneinander": ("Nebeneinander", "Y"),
                 "umschalten": ("Umschalten", "B"),
                 "vorhang": ("Vorhang", "Umschalt+Y")}.items():
@@ -563,14 +550,11 @@ class ProjektAnsicht(QWidget):
         b_auto = QPushButton("Automatik (A)")
         b_auto.clicked.connect(self.automatik)
         b_auto.setToolTip(ERKLAERUNGEN["automatik"])
-        b_null = QPushButton("Alles auf 0")
+        b_null = QPushButton("Alle Regler auf Null")
         b_null.clicked.connect(self.zuruecksetzen)
-        b_exp = QPushButton("Exportieren … (Strg+E)")
-        b_exp.clicked.connect(self.exportieren)
         knoepfe.addWidget(self.btn_ueb, 0, 0, 1, 2)
         knoepfe.addWidget(b_auto, 1, 0)
         knoepfe.addWidget(b_null, 1, 1)
-        knoepfe.addWidget(b_exp, 2, 0, 1, 2)
         rl.addLayout(knoepfe)
 
         scroll = QScrollArea()
@@ -1195,7 +1179,7 @@ class ProjektAnsicht(QWidget):
         if z and z.vorschau is not None:
             alt = z.einstellungen
             z.einstellungen = Einstellungen()
-            if alt is not None:          # »Alles auf 0« betrifft nur die Regler
+            if alt is not None:          # »Alle Regler auf Null« betrifft nur die Regler
                 geometrie.uebertragen(alt, z.einstellungen)
             self._einstellungen_in_gui(z.einstellungen)
             self._rendern()
@@ -1252,53 +1236,10 @@ class ProjektAnsicht(QWidget):
             n += 1
         self._status(f"Einstellungen auf {n} weitere Fotos übertragen.")
 
-    def exportieren(self):
-        z = self.aktuell
-        if not z or z.einstellungen is None or not self._ausgabe_sicherstellen():
-            return
-        dlg = ExportDialog(self, self.export_opt, einzel=True)
-        if not dlg.exec():
-            return
-        self.export_opt = dlg.optionen()
-        self._export_opt_speichern()
-        fort = QProgressDialog("Exportiere in voller Auflösung …", None, 0, 0, self)
-        fort.setWindowModality(Qt.WindowModal)
-        fort.show()
-
-        def fertig(ziel):
-            fort.close()
-            self._status(f"Gespeichert: {ziel}")
-
-        def fehler(t):
-            fort.close()
-            self._fehler(t)
-        self._starte(verarbeitung.exportiere, z.pfad, self.ausgabe,
-                     z.einstellungen.kopie(), self.export_opt, z.raw_opt,
-                     z.stil, fertig=fertig, fehler=fehler)
-
-    def rezept_laden(self):
-        if not self.aktuell or self.aktuell.vorschau is None:
-            return
-        p, _ = QFileDialog.getOpenFileName(self, "Rezept laden", self.ausgabe,
-                                           "Rezepte (*.fotofein.json)")
-        if p:
-            e, raw, _ = verarbeitung.rezept_laden(p)
-            z = self.aktuell
-            z.einstellungen = e
-            z.stil = "Rezept"
-            z.bearbeitet = True
-            if ist_raw(z.pfad):
-                z.raw_opt = raw
-                self._raw_in_gui(raw)
-                self.vorschau.zeige_text("RAW wird neu entwickelt …")
-                self._lade_vorschau(z)   # behält die geladenen Einstellungen
-            else:
-                self._zeige_zustand(z)
-
     def stapel_dialog(self):
         vorhanden = [p for p, z in self.fotos.items() if z.vorhanden]
         if not vorhanden:
-            QMessageBox.information(self, "Stapel", "Das Projekt enthält noch keine "
+            QMessageBox.information(self, "Export", "Das Projekt enthält noch keine "
                                     "(vorhandenen) Fotos.")
             return
         ausgewaehlt = [it.data(Qt.UserRole) for it in self.liste.selectedItems()
@@ -1364,18 +1305,12 @@ class Hauptfenster(QMainWindow):
         self.lern = Lernmodell()
         self.zwischenablage: Einstellungen | None = None
         self._aufgaben = []          # Referenzen halten
-        self.ansicht_modus = self.qs.value("ansicht", "bearbeitung")
+        self.ansicht_modus = self.qs.value("ansicht", "umschalten")
         if self.ansicht_modus not in ANSICHTEN:
-            self.ansicht_modus = "bearbeitung"
-        ja = lambda k, d: str(self.qs.value(k, d)).lower() == "true"
+            self.ansicht_modus = "umschalten"
         self.export_opt = verarbeitung.Exportoptionen(
-            format=self.qs.value("format", "jpg"),
             qualitaet=int(self.qs.value("qualitaet", 92)),
-            max_kante=int(self.qs.value("max_kante", 0)),
-            endung=self.qs.value("endung", "_bearbeitet"),
-            originalkopie=ja("originalkopie", "true"),
-            metadaten=ja("metadaten", "true"),
-            rezept=ja("rezept", "true"))
+            endung=self.qs.value("endung", "_bearbeitet"))
 
         self.stapel = QStackedWidget()
         self.startseite = Startseite(self)
@@ -1524,16 +1459,12 @@ class Hauptfenster(QMainWindow):
                      projekt=True)
         self._aktion(m, "Ausgabeordner im Dateimanager öffnen",
                      self._a("ausgabe_anzeigen"), projekt=True)
-        self._aktion(m, "Rezept laden (.fotofein.json) …", self._a("rezept_laden"),
-                     projekt=True)
-        self._aktion(m, "Aktuelles Foto exportieren …", self._a("exportieren"),
-                     "Ctrl+E", projekt=True)
         m.addSeparator()
         self._aktion(m, "Beenden", self.close, "Ctrl+Q")
 
         m = mb.addMenu("&Bearbeiten")
         self._aktion(m, "Automatik anwenden", self._a("automatik"), "A", projekt=True)
-        self._aktion(m, "Alle Regler auf 0", self._a("zuruecksetzen"), projekt=True)
+        self._aktion(m, "Alle Regler auf Null", self._a("zuruecksetzen"), projekt=True)
         self._aktion(m, "Einstellungen kopieren", self._a("kopieren"), "Ctrl+Shift+C",
                      projekt=True)
         self._aktion(m, "Einstellungen einfügen", self._a("einfuegen"), "Ctrl+Shift+V",
@@ -1567,7 +1498,6 @@ class Hauptfenster(QMainWindow):
         gruppe = QActionGroup(self)
         self._ansicht_aktionen = {}
         for modus, text, kurz in (
-                ("bearbeitung", "Nur Bearbeitung", ["E"]),
                 ("nebeneinander", "Nebeneinander: Original | Bearbeitung", ["Y", "V"]),
                 ("umschalten", "Umschalten: Original ⇄ Bearbeitung", []),
                 ("vorhang", "Vorhang: Original links, Bearbeitung rechts", ["Shift+Y"])):
@@ -1589,9 +1519,11 @@ class Hauptfenster(QMainWindow):
         m.addAction(a)
         self._projekt_aktionen.append(a)
 
-        m = mb.addMenu("&Stapel")
-        self._aktion(m, "Stapelverarbeitung …", self._a("stapel_dialog"), "Ctrl+B",
-                     "Viele Fotos des Projekts auf einmal bearbeiten", projekt=True)
+        m = mb.addMenu("E&xport")
+        a = self._aktion(m, "Fotos exportieren …", self._a("stapel_dialog"), "Ctrl+E",
+                         "Fotos des Projekts als JPEG in den Ausgabeordner speichern",
+                         projekt=True)
+        a.setShortcuts([QKeySequence("Ctrl+E"), QKeySequence("Ctrl+B")])
 
         m = mb.addMenu("&KI && Lernen")
         self.akt_lernen = self._aktion(m, "Lernen aktiv", self._lernen_umschalten)
@@ -1611,6 +1543,8 @@ class Hauptfenster(QMainWindow):
         self._aktion(m, "Tastenkürzel", lambda: self.hilfe("tastenkuerzel"))
         self._aktion(m, "Fragen & Probleme", lambda: self.hilfe("probleme"))
         m.addSeparator()
+        self._aktion(m, "Selbsttest …", self.selbsttest,
+                     tipp="Prüft, ob alle Programmbestandteile vorhanden sind")
         self._aktion(m, "Über FotoFeinschliff", self.ueber)
 
     # ------------------------------------------------------------ Projekte
@@ -1786,10 +1720,8 @@ class Hauptfenster(QMainWindow):
 
     def _export_opt_speichern(self):
         o = self.export_opt
-        for k in ("format", "qualitaet", "max_kante", "endung"):
+        for k in ("qualitaet", "endung"):
             self.qs.setValue(k, getattr(o, k))
-        for k in ("originalkopie", "metadaten", "rezept"):
-            self.qs.setValue(k, "true" if getattr(o, k) else "false")
 
     # ------------------------------------------------------------ Lernen
     def _lernen_umschalten(self, an):
@@ -1849,11 +1781,25 @@ class Hauptfenster(QMainWindow):
         self.qs.setValue("kurzanleitung_gezeigt", "true")
         zeige_kurzanleitung(self)
 
+    def selbsttest(self):
+        from ..core.selbsttest import ausfuehren
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            ok, zeilen = ausfuehren()
+        finally:
+            QApplication.restoreOverrideCursor()
+        box = QMessageBox(QMessageBox.Information if ok else QMessageBox.Warning,
+                          "Selbsttest", zeilen[-1], parent=self)
+        box.setInformativeText("Einzelheiten über »Details anzeigen«. "
+                               "»optional, fehlt« ist kein Fehler.")
+        box.setDetailedText("\n".join(zeilen[:-1]))
+        box.exec()
+
     def ueber(self):
         QMessageBox.about(self, "Über FotoFeinschliff", f"""
             <h3>{verarbeitung.PROGRAMM} {verarbeitung.VERSION}</h3>
             <p>Autor: <b>{verarbeitung.AUTOR}</b></p>
-            <p>Stapelfähige, selbstlernende Fotoverbesserung für JPG und RAW.
+            <p>Selbstlernende Fotoverbesserung mit Stapel-Export für JPG und RAW.
             Arbeitet ausschließlich mit Kopien – Ihre Originale bleiben unberührt.</p>
             <p>Verwendete freie Bausteine: Qt/PySide6 (LGPL), LibRaw/rawpy (LGPL/MIT),
             OpenCV (Apache 2.0), NumPy (BSD), Pillow (HPND), Lensfun (LGPL), ExifRead (BSD), ExifTool (Artistic/GPL),
