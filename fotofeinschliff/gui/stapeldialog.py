@@ -6,7 +6,7 @@ import threading
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QComboBox, QSpinBox, QCheckBox, QLineEdit,
+    QDialog, QFormLayout, QComboBox, QSpinBox, QLineEdit,
     QVBoxLayout, QLabel, QProgressBar, QPushButton,
     QRadioButton, QButtonGroup, QGroupBox, QHBoxLayout, QPlainTextEdit,
     QFileDialog, QMessageBox,
@@ -35,15 +35,8 @@ class ExportDialog(QDialog):
         self.endung = QLineEdit(opt.endung)
         self.endung.setToolTip("Wird an den Dateinamen angehängt, z. B. "
                                "IMG_0001_bearbeitet.jpg")
-        self.kopie = QCheckBox("Originale zuerst in »Originalkopien« kopieren und "
-                               "nur mit der Kopie arbeiten")
-        self.kopie.setChecked(True)
-        self.kopie.setEnabled(False)
-        self.kopie.setToolTip("Immer eingeschaltet: Ihre Originale werden nur einmal "
-                              "gelesen und nie verändert.")
         f.addRow("JPEG-Qualität:", self.q)
         f.addRow("Namenszusatz:", self.endung)
-        f.addRow(self.kopie)
 
     def optionen(self) -> verarbeitung.Exportoptionen:
         return verarbeitung.Exportoptionen(
@@ -148,17 +141,11 @@ class StapelDialog(QDialog):
             if name != "Frei":
                 self.sv.addItem(name, name)
         self.sv.setToolTip("Schneidet alle Fotos auf dieses Format zu, z. B. 16:9 für "
-                           "eine Diaschau am Fernseher. Fotos mit eigenem Zuschnitt "
+                           "eine Diaschau am Fernseher. Hochformatfotos erhalten das "
+                           "Format hochkant (9:16). Fotos mit eigenem Zuschnitt "
                            "behalten dessen Mitte; alle übrigen werden mittig "
                            "zugeschnitten.")
-        self.sv_ausr = QComboBox()
-        for k, t in geometrie.AUSRICHTUNGEN.items():
-            self.sv_ausr.addItem(t, k)
-        self.sv_ausr.setEnabled(False)
-        self.sv.currentIndexChanged.connect(
-            lambda _: self.sv_ausr.setEnabled(bool(self.sv.currentData())))
         zeile.addWidget(self.sv)
-        zeile.addWidget(self.sv_ausr)
         zeile.addStretch()
         bl.addLayout(zeile)
         lay.addWidget(box)
@@ -205,7 +192,7 @@ class StapelDialog(QDialog):
             stil=self.stil.currentText(), export=self.export.optionen(),
             raw=RawOptionen(),
             format_erzwingen=self.sv.currentData() or "",
-            ausrichtung_erzwingen=self.sv_ausr.currentData())
+            ausrichtung_erzwingen="auto")
         if modus == "projekt":
             for p in dateien:
                 z = self.fotos.get(p)
