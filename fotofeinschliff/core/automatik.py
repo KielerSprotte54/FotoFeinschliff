@@ -73,7 +73,7 @@ STILE = {
                  "klarheit": 15, "dunst": 10, "schwarz": -8},
     "Dramatisch": {"kontrast": 25, "klarheit": 30, "dunst": 18, "lichter": -20,
                    "tiefen": 10, "vignette": -30, "saettigung": -5,
-                   "belichtung": -0.15},
+                   "belichtung": -0.15, "hdr": 30},
     "Weich & warm": {"kontrast": -22, "klarheit": -25, "temperatur": 25,
                      "tiefen": 20, "lichter": -15, "dynamik": 5,
                      "schwarz": 12, "schaerfe": -15},

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import traceback
 
 import numpy as np
@@ -467,6 +468,9 @@ class ProjektAnsicht(QWidget):
         self.liste.customContextMenuRequested.connect(self._kontextmenue)
         QShortcut(QKeySequence(Qt.Key_Delete), self.liste, self.auswahl_entfernen,
                   context=Qt.WidgetShortcut)
+        if sys.platform == "darwin":     # Mac-Tastaturen: Rücktaste ⌫ statt Entf
+            QShortcut(QKeySequence(Qt.Key_Backspace), self.liste, self.auswahl_entfernen,
+                      context=Qt.WidgetShortcut)
         self.zaehler = QLabel("")
         self.zaehler.setStyleSheet("color:#666;")
         ll.addWidget(self.liste, 1)
@@ -1500,6 +1504,9 @@ class Hauptfenster(QMainWindow):
                      "Ctrl+W", projekt=True)
         self._aktion(m, "Projekt schließen ohne zu speichern …",
                      self.schliessen_ohne_speichern, projekt=True)
+        self._aktion(m, "Projekt löschen …", self.projekt_loeschen, projekt=True,
+                     tipp="Schließt das Projekt und löscht es; Fotos und Ergebnisse "
+                          "bleiben erhalten")
         m.addSeparator()
         self._aktion(m, "Ausgabeordner festlegen …", self._a("ausgabe_waehlen"),
                      projekt=True)
@@ -1685,6 +1692,25 @@ class Hauptfenster(QMainWindow):
         self._menues_an()
         self._offene_merken()
         self._status()
+
+    def projekt_loeschen(self):
+        """Aktuelles Projekt schließen und löschen (nur die Projektdatei)."""
+        a = self.ansicht()
+        if not a:
+            return
+        if QMessageBox.question(
+                self, "Projekt löschen",
+                f"Projekt »{a.projekt.name}« schließen und endgültig löschen?\n\n"
+                "Ihre Fotos und bereits exportierten Ergebnisse bleiben erhalten; "
+                "verloren gehen nur die Fotoliste und der Bearbeitungsstand.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        datei, name = a.projekt.datei, a.projekt.name
+        self.projekt_schliessen(speichern=False)
+        pj.projekt_loeschen(datei)
+        self._offene_merken()            # wird beim nächsten Start nicht geöffnet
+        self.startseite.aktualisieren()  # nicht mehr unter »Zuletzt bearbeitet«
+        self._status(f"Projekt »{name}« gelöscht.")
 
     def schliessen_ohne_speichern(self):
         a = self.ansicht()

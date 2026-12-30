@@ -17,7 +17,7 @@ Fertige Programme liegen unter **[Releases](../../releases)**:
 
 Das Programm ist nicht kostenpflichtig signiert. Beim ersten Start zeigt Windows deshalb
 eventuell „Der Computer wurde durch Windows geschützt“ → **Weitere Informationen →
-Trotzdem ausführen**. Unter macOS: Rechtsklick auf die App → **Öffnen**.
+Trotzdem ausführen**. Unter macOS: nach dem ersten Startversuch **Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen**.
 
 Alles wird in der Oberfläche bedient; eine Kommandozeile ist nicht nötig. Den
 Selbsttest gibt es unter **Hilfe → Selbsttest**.
