@@ -37,6 +37,7 @@ FANG = 12          # Fangbereich für Kanten und Ecken
 class VergleichsAnsicht(QWidget):
     modus_geaendert = Signal(str)
     zuschnitt_geaendert = Signal(list)    # [x, y, b, h] relativ, beim Loslassen
+    doppelklick = Signal()                # Doppelklick ins Bild → Vollbild
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -473,6 +474,15 @@ class VergleichsAnsicht(QWidget):
             return
         if self._ziehen:
             self._vorhang_setzen(e.position().x())
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.LeftButton and not self._zs_aktiv and self._original is not None:
+            if self._modus == "umschalten":      # der erste Klick hat schon umgeschaltet
+                self._zeige_original = not self._zeige_original
+                self.update()
+            self.doppelklick.emit()
+            return
+        super().mouseDoubleClickEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._zs_aktiv:

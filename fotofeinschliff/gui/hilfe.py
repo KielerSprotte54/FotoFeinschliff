@@ -95,6 +95,9 @@ ERKLAERUNGEN = {
                  "wählen direkt. Die gewählte Variante ist blau umrandet und fett "
                  "beschriftet, ★ markiert Ihren Lieblingsstil.",
     "vorher": "Zeigt das unbearbeitete Foto (Taste B).",
+    "vollbild": "Zeigt das Foto bildschirmfüllend (Taste F oder Doppelklick ins Bild). "
+                "Ein Mausklick wechselt zwischen Original und Bearbeitung, ← / → "
+                "blättern zum vorherigen / nächsten Foto, Esc beendet das Vollbild.",
     "ansicht_nebeneinander": "Original und Bearbeitung nebeneinander, beide mit "
                              "Überschrift (Taste Y). Bei breiten Fotos in einem schmalen "
                              "Fenster stehen sie übereinander.",
@@ -114,8 +117,8 @@ ERKLAERUNGEN = {
     "drehung": "Dreht das Foto um bis zu ±15°, z. B. für einen schiefen Horizont. Das Bild "
                "wird dabei so vergrößert, dass keine leeren Ecken entstehen.",
     "vorschau": "Die Vorschau des aktuellen Fotos. Welche Ansicht sie zeigt, wählen Sie "
-                "über die Knöpfe darüber oder das Menü Ansicht. Jedes Bild trägt ein "
-                "Schild »Original« (grau) bzw. »Bearbeitung« (blau).",
+                "über die Knöpfe darüber. Jedes Bild trägt ein Schild »Original« "
+                "(grau) bzw. »Bearbeitung« (blau). Doppelklick öffnet das Vollbild.",
     "uebernehmen": "Bestätigt das aktuelle Ergebnis, lässt die KI daraus lernen und "
                    "springt zum nächsten Foto (Enter).",
     "automatik": "Setzt das Foto auf die automatische, natürliche Grundkorrektur.",
@@ -202,7 +205,8 @@ KURZANLEITUNG = """
 hinzufügen. Ihre Originale werden nie verändert.</li>
 <li>Für jedes Foto erscheinen unten <b>Varianten</b> (Natürlich, Lebendig,
 Dramatisch, Weich &amp; warm, Schwarzweiß). Klicken Sie die schönste an.</li>
-<li>Bei Bedarf mit den <b>Reglern</b> rechts verfeinern.</li>
+<li>Bei Bedarf rechts verfeinern: bei RAW-Fotos zuerst die RAW-Entwicklung, dann
+Zuschnitt &amp; Format, dann die Regler. <b>F</b> zeigt das Foto im Vollbild.</li>
 <li><b>Enter</b> = Übernehmen &amp; lernen. Das Programm merkt sich Ihre Vorlieben
 und sortiert ab 5 Fotos die Varianten nach Ihrem Geschmack (★ = Lieblingsstil).</li>
 <li>Mit <b>Export → Fotos exportieren</b> (Strg+E) speichern Sie die Ergebnisse als JPEG.</li>

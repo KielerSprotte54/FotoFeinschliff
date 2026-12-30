@@ -187,6 +187,10 @@ class ProjektAnsicht(QWidget):
         self.aktuell: FotoZustand | None = None
         self._render_nr = 0
         self._laden_nr = 0
+        self._vollbild = None          # Vollbild-Fenster (bei Bedarf erzeugt)
+        self._vb_nr = 0
+        self._vb_schluessel = None     # wofür das Vollbild zuletzt gerechnet wurde
+        self._vb_bilder = None
         self._cache: list[str] = []
         self._baue_oberflaeche()
         self.setAcceptDrops(True)
@@ -214,14 +218,6 @@ class ProjektAnsicht(QWidget):
     @export_opt.setter
     def export_opt(self, wert):
         self.haupt.export_opt = wert
-
-    @property
-    def zwischenablage(self):
-        return self.haupt.zwischenablage
-
-    @zwischenablage.setter
-    def zwischenablage(self, wert):
-        self.haupt.zwischenablage = wert
 
     def _starte(self, fn, *args, fertig=None, fehler=None):
         self.haupt._starte(fn, *args, fertig=fertig, fehler=fehler)
@@ -503,6 +499,15 @@ class ProjektAnsicht(QWidget):
             leiste.addWidget(b)
         self.ansicht_knoepfe.buttonClicked.connect(
             lambda b: self.haupt.setze_ansicht(b.property("modus")))
+        b = QToolButton()
+        b.setText("Vollbild (F)")
+        b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        b.setToolTip(ERKLAERUNGEN["vollbild"])
+        b.setWhatsThis(ERKLAERUNGEN["vollbild"])
+        b.setStyleSheet("QToolButton{padding:3px 9px;margin-left:10px;}")
+        b.clicked.connect(self.vollbild_oeffnen)
+        self.btn_vollbild = b
+        leiste.addWidget(b)
         self.info = QLabel("")
         leiste.addStretch()
         leiste.addWidget(self.info)
@@ -512,6 +517,7 @@ class ProjektAnsicht(QWidget):
                                  "oder Dateien und Ordner hierher ziehen.")
         self.vorschau.modus_geaendert.connect(self.haupt.setze_ansicht)
         self.vorschau.zuschnitt_geaendert.connect(self._zuschnitt_geaendert)
+        self.vorschau.doppelklick.connect(self.vollbild_oeffnen)
         self.vorschau.setWhatsThis(ERKLAERUNGEN["vorschau"])
         ml.addWidget(self.vorschau, 1)
         self.ansicht_anzeigen(self.haupt.ansicht_modus)
@@ -562,6 +568,9 @@ class ProjektAnsicht(QWidget):
         inhalt = QWidget()
         il = QVBoxLayout(inhalt)
         self.regler: dict[str, Regler] = {}
+        # Reihenfolge wie im Arbeitsablauf: RAW-Entwicklung, Zuschnitt, dann Regler
+        il.addWidget(self._baue_raw_gruppe())
+        il.addWidget(self._baue_zuschnitt_gruppe())
         for gruppe, eintraege in GRUPPEN:
             box = QGroupBox(gruppe)
             bl = QVBoxLayout(box)
@@ -577,8 +586,6 @@ class ProjektAnsicht(QWidget):
                 self.chk_sw.toggled.connect(self._regler_geaendert)
                 bl.addWidget(self.chk_sw)
             il.addWidget(box)
-        il.addWidget(self._baue_zuschnitt_gruppe())
-        il.addWidget(self._baue_raw_gruppe())
         il.addStretch()
         scroll.setWidget(inhalt)
         rl.addWidget(scroll, 1)
@@ -590,7 +597,7 @@ class ProjektAnsicht(QWidget):
         aussen.addWidget(split)
 
     def _baue_raw_gruppe(self):
-        self.raw_box = QGroupBox("RAW-Entwicklung (nur bei RAW-Dateien)")
+        self.raw_box = QGroupBox("RAW-Entwicklung && Objektivkorrektur")
         self.raw_box.setWhatsThis(ERKLAERUNGEN["raw"])
         self.raw_box.setToolTip(ERKLAERUNGEN["raw"])
         g = QGridLayout(self.raw_box)
@@ -665,7 +672,7 @@ class ProjektAnsicht(QWidget):
         self.obj_verz.slider.sliderReleased.connect(self._raw_geaendert)
         self.obj_vig.toggled.connect(self._raw_geaendert)
         self.obj_tca.toggled.connect(self._raw_geaendert)
-        self.raw_box.setEnabled(False)
+        self.raw_box.setVisible(False)    # nur bei RAW-Fotos sichtbar
         return self.raw_box
 
     def _objektiv_waehlen(self):
@@ -734,14 +741,14 @@ class ProjektAnsicht(QWidget):
         self.aktuell = z
         self.projekt.aktuelles = z.pfad
         if not z.vorhanden:
-            self.raw_box.setEnabled(False)
+            self.raw_box.setVisible(False)
             self.varianten.clear()
             self.vorschau.zeige_text(f"Datei nicht gefunden:\n{z.pfad}\n\nWurde sie "
                                   "verschoben, umbenannt oder gelöscht? Sie können das "
                                   "Foto mit »− Entfernen« aus dem Projekt nehmen.")
             self.info.setText(os.path.basename(z.pfad) + "  ·  fehlt")
             return
-        self.raw_box.setEnabled(ist_raw(z.pfad))
+        self.raw_box.setVisible(ist_raw(z.pfad))
         self._raw_in_gui(z.raw_opt)
         self.info.setText(os.path.basename(z.pfad) + (" (RAW)" if ist_raw(z.pfad) else ""))
         if z.vorschau is not None:
@@ -1130,6 +1137,8 @@ class ProjektAnsicht(QWidget):
         self.vorschau.setze_bilder(z._pm_original[1],
                                    zu_pixmap(nach) if fertig else z._pm_original[1],
                                    fertig)
+        if self.vollbild_offen():
+            self._vollbild_aktualisieren()
 
     def ansicht_anzeigen(self, modus):
         """Knöpfe und Bild auf die gewählte Ansicht setzen (vom Hauptfenster)."""
@@ -1209,32 +1218,77 @@ class ProjektAnsicht(QWidget):
         if 0 <= r < self.liste.count():
             self.liste.setCurrentRow(r)
 
-    def kopieren(self):
-        if self.aktuell and self.aktuell.einstellungen:
-            self.zwischenablage = self.aktuell.einstellungen.kopie()
-            self._status("Einstellungen kopiert.")
+    # ------------------------------------------------------------ Vollbild
+    def vollbild_offen(self) -> bool:
+        return self._vollbild is not None and self._vollbild.isVisible()
 
-    def einfuegen(self):
-        if self.aktuell and self.zwischenablage and self.aktuell.vorschau is not None:
-            self.aktuell.einstellungen = self.zwischenablage.kopie()
-            self.aktuell.stil = "Eingefügt"
-            self.aktuell.bearbeitet = True
-            self._zeige_zustand(self.aktuell)
-
-    def auf_auswahl(self):
-        if not self.aktuell or not self.aktuell.einstellungen:
+    def vollbild_oeffnen(self):
+        if self.vorschau.zuschnitt_aktiv or not self.aktuell:
             return
-        n = 0
-        for it in self.liste.selectedItems():
-            z = self.fotos[it.data(Qt.UserRole)]
-            if z is self.aktuell:
-                continue
-            z.einstellungen = self.aktuell.einstellungen.kopie()
-            z.stil = "Übertragen"
-            z.bearbeitet = True
-            self._beschriftung_aktualisieren(z)
-            n += 1
-        self._status(f"Einstellungen auf {n} weitere Fotos übertragen.")
+        if self._vollbild is None:
+            from .vollbild import Vollbild
+            self._vollbild = Vollbild(self.window())
+            self._vollbild.blaettern.connect(self._vollbild_blaettern)
+            self._vollbild.geschlossen.connect(self._vollbild_geschlossen)
+        self._vb_schluessel = None
+        self._vollbild.oeffnen(self.window().screen())
+        self._vollbild_aktualisieren()
+
+    def _vollbild_geschlossen(self):
+        self._vb_bilder = None           # Speicher freigeben
+        self._vb_schluessel = None
+        self.window().activateWindow()
+
+    def _vollbild_blaettern(self, d):
+        r = self.liste.currentRow() + d
+        if 0 <= r < self.liste.count():
+            self.liste.setCurrentRow(r)
+            self._vollbild_aktualisieren()
+
+    def _vollbild_kante(self) -> int:
+        bs = self._vollbild.screen() if self._vollbild else self.screen()
+        g = bs.geometry()
+        return int(max(g.width(), g.height()) * (bs.devicePixelRatio() or 1))
+
+    def _vollbild_aktualisieren(self):
+        """Sofort die Vorschau zeigen, dann in Bildschirmauflösung nachrechnen."""
+        z, vb = self.aktuell, self._vollbild
+        if not z or vb is None:
+            return
+        name = os.path.basename(z.pfad)
+        if not z.vorhanden:
+            vb.zeige_text(f"Datei nicht gefunden:\n{z.pfad}", name)
+            return
+        if z.vorschau is None or z.einstellungen is None:
+            vb.zeige_text("Lade und analysiere …", name)
+            return
+        e = z.einstellungen.kopie()
+        schluessel = (z.pfad, json.dumps(e.to_dict(), sort_keys=True),
+                      json.dumps(z.raw_opt.to_dict(), sort_keys=True) if ist_raw(z.pfad)
+                      else "")
+        if schluessel == self._vb_schluessel and self._vb_bilder:
+            vb.setze_bilder(*self._vb_bilder, name=name, berechnet=True)
+            return
+        cache = getattr(z, "_pm_original", None)
+        nach = getattr(z, "_gerendert", None)
+        if cache is not None:
+            vb.setze_bilder(cache[1], zu_pixmap(nach) if nach is not None else cache[1],
+                            name=name, berechnet=False)
+        self._vb_nr += 1
+        nr, kante, raw_opt, pfad = self._vb_nr, self._vollbild_kante(), z.raw_opt, z.pfad
+
+        def arbeit():
+            img, _ = lade_bild(pfad, raw_opt, max_kante=kante)
+            return geometrie.anwenden(img, e), anpassungen.anwenden(img, e)
+
+        def fertig(erg):
+            if nr != self._vb_nr or not self.vollbild_offen():
+                return
+            self._vb_schluessel = schluessel
+            self._vb_bilder = (zu_pixmap(erg[0]), zu_pixmap(erg[1]))
+            if self.aktuell is z:
+                self._vollbild.setze_bilder(*self._vb_bilder, name=name, berechnet=True)
+        self._starte(arbeit, fertig=fertig)
 
     def stapel_dialog(self):
         vorhanden = [p for p, z in self.fotos.items() if z.vorhanden]
@@ -1303,7 +1357,6 @@ class Hauptfenster(QMainWindow):
         self.qs = QSettings("FotoFeinschliff", "FotoFeinschliff")
         self.pool = QThreadPool.globalInstance()
         self.lern = Lernmodell()
-        self.zwischenablage: Einstellungen | None = None
         self._aufgaben = []          # Referenzen halten
         self.ansicht_modus = self.qs.value("ansicht", "umschalten")
         if self.ansicht_modus not in ANSICHTEN:
@@ -1441,13 +1494,6 @@ class Hauptfenster(QMainWindow):
         self._aktion(m, "Ordner als neues Projekt öffnen …", self.ordner_als_projekt,
                      "Ctrl+Shift+O")
         m.addSeparator()
-        self._aktion(m, "Fotos hinzufügen …", self._a("fotos_hinzufuegen_dialog"),
-                     "Ctrl+I", projekt=True)
-        self._aktion(m, "Ordner hinzufügen …", self._a("ordner_hinzufuegen_dialog"),
-                     "Ctrl+Shift+I", projekt=True)
-        self._aktion(m, "Ausgewählte Fotos aus dem Projekt entfernen (Entf)",
-                     self._a("auswahl_entfernen"), projekt=True)
-        m.addSeparator()
         self._aktion(m, "Projekt speichern", self.projekt_speichern, "Ctrl+S", projekt=True)
         self._aktion(m, "Projekt umbenennen …", self.projekt_umbenennen, projekt=True)
         self._aktion(m, "Projekt schließen (speichert)", lambda: self.projekt_schliessen(),
@@ -1462,62 +1508,42 @@ class Hauptfenster(QMainWindow):
         m.addSeparator()
         self._aktion(m, "Beenden", self.close, "Ctrl+Q")
 
-        m = mb.addMenu("&Bearbeiten")
-        self._aktion(m, "Automatik anwenden", self._a("automatik"), "A", projekt=True)
-        self._aktion(m, "Alle Regler auf Null", self._a("zuruecksetzen"), projekt=True)
-        self._aktion(m, "Einstellungen kopieren", self._a("kopieren"), "Ctrl+Shift+C",
+        # Ohne eigenes Menü: diese Befehle gibt es als Knöpfe im Fenster; die
+        # Tastenkürzel bleiben über unsichtbare Aktionen des Hauptfensters erhalten.
+        t = self
+        self._aktion(t, "Fotos hinzufügen", self._a("fotos_hinzufuegen_dialog"),
+                     "Ctrl+I", projekt=True)
+        self._aktion(t, "Ordner hinzufügen", self._a("ordner_hinzufuegen_dialog"),
+                     "Ctrl+Shift+I", projekt=True)
+        self._aktion(t, "Automatik anwenden", self._a("automatik"), "A", projekt=True)
+        self._aktion(t, "Zuschneiden ein/aus", self._a("zuschneiden_umschalten"), "R",
                      projekt=True)
-        self._aktion(m, "Einstellungen einfügen", self._a("einfuegen"), "Ctrl+Shift+V",
+        self._aktion(t, "Zuschneiden abbrechen", self._a("zuschnitt_abbrechen"), "Esc",
                      projekt=True)
-        self._aktion(m, "Einstellungen auf ausgewählte Fotos übertragen",
-                     self._a("auf_auswahl"), projekt=True)
-        m.addSeparator()
-        self._aktion(m, "Zuschneiden ein/aus", self._a("zuschneiden_umschalten"), "R",
+        self._aktion(t, "Hoch-/Querformat tauschen", self._a("ausrichtung_tauschen"), "X",
                      projekt=True)
-        self._aktion(m, "Zuschneiden abbrechen", self._a("zuschnitt_abbrechen"), "Esc",
+        self._aktion(t, "Übernehmen & lernen", self._a("uebernehmen"), "Return",
                      projekt=True)
-        self._aktion(m, "Hoch-/Querformat tauschen", self._a("ausrichtung_tauschen"), "X",
-                     projekt=True)
-        self._aktion(m, "Zuschnitt zurücksetzen", self._a("zuschnitt_zuruecksetzen"),
-                     projekt=True)
-        m.addSeparator()
-        self._aktion(m, "Übernehmen & lernen", self._a("uebernehmen"), "Return",
-                     projekt=True)
-        self._aktion(m, "Nächstes Foto", self._a("_blaettern", 1), "Right", projekt=True)
-        self._aktion(m, "Vorheriges Foto", self._a("_blaettern", -1), "Left",
+        self._aktion(t, "Nächstes Foto", self._a("_blaettern", 1), "Right", projekt=True)
+        self._aktion(t, "Vorheriges Foto", self._a("_blaettern", -1), "Left",
                      projekt=True)
         for i in range(1, 6):
-            self._aktion(m, f"Variante {i} wählen", self._a("_variante_nr", i - 1),
+            self._aktion(t, f"Variante {i} wählen", self._a("_variante_nr", i - 1),
                          str(i), projekt=True)
-        m.addSeparator()
-        self._aktion(m, "Nächstes Projekt", lambda: self.tabs.setCurrentIndex(
+        self._aktion(t, "Nächstes Projekt", lambda: self.tabs.setCurrentIndex(
             (self.tabs.currentIndex() + 1) % max(1, self.tabs.count())), "Ctrl+Tab")
-
-        m = mb.addMenu("&Ansicht")
-        from PySide6.QtGui import QActionGroup
-        gruppe = QActionGroup(self)
-        self._ansicht_aktionen = {}
-        for modus, text, kurz in (
-                ("nebeneinander", "Nebeneinander: Original | Bearbeitung", ["Y", "V"]),
-                ("umschalten", "Umschalten: Original ⇄ Bearbeitung", []),
-                ("vorhang", "Vorhang: Original links, Bearbeitung rechts", ["Shift+Y"])):
-            a = QAction(text, self, checkable=True)
+        for modus, kurz in (("nebeneinander", ["Y", "V"]), ("vorhang", ["Shift+Y"])):
+            a = QAction(modus, self)
             a.setShortcuts([QKeySequence(k) for k in kurz])
-            a.setStatusTip(ERKLAERUNGEN["ansicht_" + modus])
             a.triggered.connect(lambda _=False, m_=modus: self.setze_ansicht(m_))
-            gruppe.addAction(a)
-            m.addAction(a)
+            t.addAction(a)
             self._projekt_aktionen.append(a)
-            self._ansicht_aktionen[modus] = a
-        self._ansicht_aktionen[self.ansicht_modus].setChecked(True)
-        m.addSeparator()
         a = QAction("Original ⇄ Bearbeitung umschalten", self)
         a.setShortcuts([QKeySequence("B"), QKeySequence("\\")])
-        a.setStatusTip("Wechselt in die Umschalt-Ansicht bzw. zeigt dort abwechselnd "
-                       "Original und Bearbeitung")
         a.triggered.connect(lambda: self.ansicht() and self.ansicht().vorschau.umschalten())
-        m.addAction(a)
+        t.addAction(a)
         self._projekt_aktionen.append(a)
+        self._aktion(t, "Vollbild", self._a("vollbild_oeffnen"), "F", projekt=True)
 
         m = mb.addMenu("E&xport")
         a = self._aktion(m, "Fotos exportieren …", self._a("stapel_dialog"), "Ctrl+E",
@@ -1713,8 +1739,6 @@ class Hauptfenster(QMainWindow):
             return
         self.ansicht_modus = modus
         self.qs.setValue("ansicht", modus)
-        if modus in getattr(self, "_ansicht_aktionen", {}):
-            self._ansicht_aktionen[modus].setChecked(True)
         for a in self.ansichten():
             a.ansicht_anzeigen(modus)
 

@@ -19,7 +19,7 @@ from .werkzeuge import exiftool_pfad, starte_still
 from .loader import lade_bild, ist_bild, ist_raw, RawOptionen
 
 PROGRAMM = "FotoFeinschliff"
-VERSION = "1.6"
+VERSION = "1.7"
 AUTOR = "Michael Fischer"
 _DATEI_SPERRE = threading.Lock()   # verhindert Namenskollisionen im Stapel
 AUSGABE_NAMEN = {"FotoFeinschliff", "FotoFeinschliff_Ausgabe", "Originalkopien", "Varianten"}
