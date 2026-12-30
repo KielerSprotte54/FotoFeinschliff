@@ -129,7 +129,10 @@ class Regler(QWidget):
         super().__init__()
         self.name, self.faktor = name, faktor
         lay = QGridLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        # oben und unten etwas Rand: so groß ist der Bereich, in dem das Mausrad
+        # diesen Regler verstellt (Titel, Wert, Schieber und die Lücken dazwischen)
+        lay.setContentsMargins(0, 6, 0, 6)
+        lay.setVerticalSpacing(2)
         self.titel = QLabel(titel)
         self.wert = QLabel("0")
         self.wert.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -568,6 +571,7 @@ class ProjektAnsicht(QWidget):
         rl.addLayout(knoepfe)
 
         scroll = QScrollArea()
+        scroll.setProperty("reglerspalte", True)     # Mausrad-Regeln: RadSperre
         scroll.setWidgetResizable(True)
         inhalt = QWidget()
         il = QVBoxLayout(inhalt)
@@ -1857,20 +1861,58 @@ class Hauptfenster(QMainWindow):
 
 
 class RadSperre(QObject):
-    """Verhindert versehentliches Verstellen von Auswahllisten und Zahlenfeldern
-    mit dem Mausrad. Das Rad scrollt stattdessen den umgebenden Bereich weiter;
-    Schieberegler bleiben mit dem Rad bedienbar."""
+    """Mausrad eindeutig machen.
+
+    In der Reglerspalte rechts gilt:
+    - über einem Regler (Titel, Wert, Schieber und ein Rand darüber und darunter)
+      verstellt das Rad diesen Regler,
+    - über der Bildlaufleiste scrollt es die Spalte,
+    - überall sonst (Auswahllisten, Kästchen, Beschriftungen, Lücken) tut es nichts.
+    Anderswo (z. B. in Dialogen) verstellt das Rad keine Auswahllisten und
+    Zahlenfelder, sondern scrollt den umgebenden Bereich weiter."""
+
+    _weiterleiten = False
 
     def eventFilter(self, obj, ereignis):
         from PySide6.QtCore import QEvent
-        from PySide6.QtWidgets import QComboBox, QAbstractSpinBox, QScrollArea
-        if ereignis.type() == QEvent.Wheel and isinstance(obj, (QComboBox,
-                                                                QAbstractSpinBox)):
+        from PySide6.QtWidgets import (QComboBox, QAbstractSpinBox, QScrollArea,
+                                       QScrollBar)
+        if ereignis.type() != QEvent.Wheel or self._weiterleiten \
+                or not isinstance(obj, QWidget):
+            return False
+        regler, leiste, spalte, w = None, None, None, obj
+        while w is not None:
+            if regler is None and isinstance(w, Regler):
+                regler = w
+            if leiste is None and isinstance(w, QScrollBar):
+                leiste = w
+            if isinstance(w, QScrollArea) and w.property("reglerspalte"):
+                spalte = w
+                break
+            w = w.parentWidget()
+        if spalte is not None:
+            if leiste is not None:
+                return False                 # Bildlaufleiste: normal scrollen
+            if regler is not None and regler.isEnabled():
+                if obj is not regler.slider:
+                    self._weiterleiten = True
+                    try:
+                        QApplication.sendEvent(regler.slider, ereignis)
+                    finally:
+                        self._weiterleiten = False
+                    return True
+                return False                 # der Schieber selbst
+            return True                      # alles andere: Rad ohne Wirkung
+        if isinstance(obj, (QComboBox, QAbstractSpinBox)):
             w = obj.parentWidget()
             while w is not None and not isinstance(w, QScrollArea):
                 w = w.parentWidget()
-            if w is not None:            # umgebende Reglerspalte weiterscrollen
-                QApplication.sendEvent(w.verticalScrollBar(), ereignis)
+            if w is not None:                # umgebenden Bereich weiterscrollen
+                self._weiterleiten = True
+                try:
+                    QApplication.sendEvent(w.verticalScrollBar(), ereignis)
+                finally:
+                    self._weiterleiten = False
             return True
         return False
 
