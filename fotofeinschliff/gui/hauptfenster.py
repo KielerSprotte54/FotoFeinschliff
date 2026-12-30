@@ -171,7 +171,7 @@ GRUPPEN = [
     ("Präsenz", [("dynamik", "Dynamik"), ("saettigung", "Sättigung"),
                  ("klarheit", "Klarheit"), ("dunst", "Dunst entfernen")]),
     ("Details", [("rauschen", "Rauschminderung"), ("schaerfe", "Schärfen")]),
-    ("Effekte", [("vignette", "Vignette")]),
+    ("Effekte", [("hdr", "Pseudo-HDR"), ("vignette", "Vignette")]),
 ]
 
 

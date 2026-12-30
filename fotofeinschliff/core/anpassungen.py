@@ -33,6 +33,7 @@ class Einstellungen:
     schaerfe: float = 0.0       # 0 … 100
     # Effekte
     vignette: float = 0.0       # -100 (dunkel) … +100 (hell)
+    hdr: float = 0.0            # Pseudo-HDR, 0 … 100
     schwarzweiss: bool = False
     # Zuschnitt & Format (siehe geometrie.py)
     drehung: float = 0.0                 # Gerade richten, Grad
@@ -64,7 +65,7 @@ BEREICHE = {
     "dynamik": (-100, 100), "saettigung": (-100, 100),
     "klarheit": (-100, 100), "dunst": (-100, 100),
     "rauschen": (0, 100), "schaerfe": (0, 100),
-    "vignette": (-100, 100),
+    "vignette": (-100, 100), "hdr": (0, 100),
 }
 # Regler, die gelernt und als Abweichung übertragen werden (ohne Zuschnitt)
 NUMERISCHE = list(BEREICHE)
@@ -182,6 +183,48 @@ def dunst_entfernen(img, staerke):
     return img * (1 + a * 0.4) - A * a * 0.4
 
 
+def _guided(I, p, r, eps):
+    """Kantenerhaltender Weichzeichner (Guided Filter, He et al. 2010); O(n)."""
+    k = (2 * r + 1, 2 * r + 1)
+    box = lambda x: cv2.boxFilter(x, -1, k, borderType=cv2.BORDER_REFLECT)
+    m_i, m_p = box(I), box(p)
+    cov = box(I * p) - m_i * m_p
+    var = box(I * I) - m_i * m_i
+    a = cov / (var + eps)
+    b = m_p - a * m_i
+    return box(a) * I + box(b)
+
+
+def pseudo_hdr(img, staerke):
+    """Pseudo-HDR aus einem einzelnen Foto (lokale Tonwertkompression).
+
+    Die Helligkeit wird logarithmisch in eine großflächige Basis und feine Details
+    zerlegt (kantenerhaltend, daher ohne Lichthöfe). Der Helligkeitsumfang der Basis
+    wird verringert – Schatten heller, Lichter dunkler –, die Details werden
+    verstärkt. Farben bleiben erhalten und werden leicht kräftiger. Alle Radien
+    hängen von der Bildgröße ab, damit Vorschau und Export gleich aussehen."""
+    if staerke < 0.5:
+        return img
+    s = float(staerke) / 100
+    L = luminanz(np.clip(img, 0, None))
+    logL = np.log2(L + 1 / 256).astype(np.float32)
+    h, w = L.shape
+    radius = max(2, int(round(0.012 * max(h, w))))
+    basis = _guided(logL, logL, radius, 0.35)
+    detail = logL - basis
+    # Drehpunkt mittleres Grau: Schatten werden deutlich angehoben, Lichter
+    # behutsamer abgesenkt (sonst wirkt das Bild insgesamt dunkler)
+    dreh = np.float32(np.log2(0.35))
+    faktor = np.where(basis < dreh, 1 - 0.6 * s, 1 - 0.4 * s).astype(np.float32)
+    basis_neu = dreh + (basis - dreh) * faktor
+    logL_neu = basis_neu + detail * (1 + 1.4 * s)
+    L_neu = np.exp2(logL_neu) - 1 / 256
+    # sanfte Schulter gegen ausgefressene Lichter
+    L_neu = np.where(L_neu > 0.8, 0.8 + (L_neu - 0.8) / (1 + 2.5 * (L_neu - 0.8)), L_neu)
+    out = _mit_luminanz(img, L, np.clip(L_neu, 0, 1.1).astype(np.float32), 6.0)
+    return farbe(out, 18 * s, 4 * s)
+
+
 def klarheit(img, k):
     if abs(k) < 0.5:
         return img
@@ -265,6 +308,7 @@ def anwenden(img: np.ndarray, e: Einstellungen, zuschnitt: bool = True) -> np.nd
     out = belichtung(out, e.belichtung)
     out = entrauschen(np.clip(out, 0, 1), e.rauschen)
     out = dunst_entfernen(out, e.dunst)
+    out = pseudo_hdr(out, e.hdr)
     out = tonwerte(out, e.lichter, e.tiefen, e.weiss, e.schwarz)
     out = kontrast(out, e.kontrast)
     out = klarheit(out, e.klarheit)

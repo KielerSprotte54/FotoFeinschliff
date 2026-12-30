@@ -146,3 +146,17 @@ def test_lernmodell_mit_naechsten_nachbarn(tmp_path):
         lm.merken(m, vor, nach, "Natürlich")
     d = lm.vorhersage(analyse.merkmale(_bild(7, hell=0.25)))
     assert lm._knn is not None and d["kontrast"] > 10
+
+
+def test_pseudo_hdr():
+    rng = np.random.default_rng(3)
+    img = (rng.random((300, 400, 3)) * 0.3 + 0.35).astype(np.float32)
+    img[150:] *= 0.15                                   # dunkle untere Hälfte
+    aus = anpassungen.anwenden(img, anpassungen.Einstellungen(hdr=80))
+    assert aus[150:].mean() > img[150:].mean() * 1.3   # Schatten deutlich heller
+    assert aus[:150].mean() > img[:150].mean() * 0.85  # Lichter nicht stumpf
+    # lokaler Kontrast (Details) steigt
+    assert (aus[:150] - aus[:150].mean()).std() > (img[:150] - img[:150].mean()).std()
+    assert np.isfinite(aus).all() and aus.max() <= 1.0
+    # 0 = keine Wirkung
+    assert np.allclose(anpassungen.anwenden(img, anpassungen.Einstellungen(hdr=0)), img)

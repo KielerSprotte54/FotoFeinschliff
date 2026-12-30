@@ -56,6 +56,11 @@ ERKLAERUNGEN = {
                 "behutsam geglättet.",
     "schaerfe": "Schärft feine Details. Eine Maske schützt glatte Flächen vor "
                 "verstärktem Rauschen.",
+    "hdr": "Holt wie eine HDR-Aufnahme mehr aus Schatten und Lichtern heraus – aus "
+           "einem einzigen Foto: dunkle Bereiche werden heller, helle behutsam "
+           "dunkler, Details und Farben kräftiger. Wirkt kantenerhaltend, also ohne "
+           "Lichthöfe. 20–40 ist dezent, ab 70 entsteht der typische HDR-Look. Ideal "
+           "bei Gegenlicht und Landschaften mit hellem Himmel.",
     "vignette": "Dunkelt (−) oder hellt (+) die Bildränder ab und lenkt den Blick.",
     "schwarzweiss": "Wandelt in ein Schwarzweißbild mit klassischer Kanalmischung um.",
     "raw_belichtung": "Belichtungskorrektur direkt in den Sensordaten – verlustärmer "
