@@ -13,7 +13,8 @@ Fertige Programme liegen unter **[Releases](../../releases)**:
 | --- | --- | --- |
 | Windows 10/11 | `FotoFeinschliff-<Version>-Setup.exe` | Installer, keine Administratorrechte nötig |
 | Windows, ohne Installation | `FotoFeinschliff-<Version>-Windows-portabel.zip` | entpacken, `FotoFeinschliff.exe` starten (auch vom USB-Stick) |
-| macOS (Apple Silicon) | `FotoFeinschliff-<Version>-macOS.zip` | entpacken, App nach „Programme“ ziehen |
+| macOS mit Apple-Chip (M1 und neuer) | `FotoFeinschliff-<Version>-macOS-Apple-Chip.zip` | entpacken, App nach „Programme“ ziehen |
+| macOS mit Intel-Prozessor | `FotoFeinschliff-<Version>-macOS-Intel.zip` | entpacken, App nach „Programme“ ziehen |
 
 Das Programm ist nicht kostenpflichtig signiert. Beim ersten Start zeigt Windows deshalb
 eventuell „Der Computer wurde durch Windows geschützt“ → **Weitere Informationen →

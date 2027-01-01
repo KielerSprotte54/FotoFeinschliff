@@ -141,9 +141,17 @@ jobs:
           retention-days: 30
 
   macos:
-    name: macOS (App)
+    name: macOS (App, ${{ matrix.chip }})
     needs: [tests, version]
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false      # ein hängender Intel-Bau hält den Apple-Bau nicht auf
+      matrix:
+        include:
+          - chip: Apple-Chip
+            runner: macos-latest
+          - chip: Intel
+            runner: macos-15-intel     # letzter Intel-Mac bei GitHub (bis ca. 08/2027)
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -158,15 +166,17 @@ jobs:
         run: pyinstaller --noconfirm packaging/fotofeinschliff.spec
       - name: Selbsttest
         run: |
+          echo "Prozessor: $(uname -m)"
+          file dist/FotoFeinschliff.app/Contents/MacOS/FotoFeinschliff
           dist/FotoFeinschliff/FotoFeinschliff --selbsttest selbsttest.txt; code=$?
           cat selbsttest.txt; exit $code
       - name: App verpacken
         run: |
           mkdir -p dist/installer
-          ditto -c -k --keepParent dist/FotoFeinschliff.app "dist/installer/FotoFeinschliff-$VERSION-macOS.zip"
+          ditto -c -k --keepParent dist/FotoFeinschliff.app "dist/installer/FotoFeinschliff-$VERSION-macOS-${{ matrix.chip }}.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: FotoFeinschliff-macOS
+          name: FotoFeinschliff-macOS-${{ matrix.chip }}
           path: dist/installer/*
           retention-days: 30
 
@@ -193,5 +203,6 @@ jobs:
             Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“:
             „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht kostenpflichtig signiert).
 
-            **macOS:** ZIP entpacken, `FotoFeinschliff.app` in „Programme“ ziehen, beim ersten Start
-            Rechtsklick → „Öffnen“.
+            **macOS:** `…-macOS-Apple-Chip.zip` (M1 und neuer) oder `…-macOS-Intel.zip` (ältere Macs)
+            entpacken, `FotoFeinschliff.app` in „Programme“ ziehen. Nach dem ersten Startversuch
+            Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
